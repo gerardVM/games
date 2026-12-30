@@ -19,6 +19,7 @@ import {
   buildFpsViewmodel,
   type FpsViewmodel,
 } from './fpsViewmodel';
+import {readGamepadPlayInput, triggerGamepadRumble} from './gamepad';
 
 export type GameMode = 'select' | 'playing' | 'gameover';
 
@@ -1448,9 +1449,11 @@ export class ArenaEngine {
       this.damageFlashAlpha = 0.65;
       this.screenShake = Math.max(this.screenShake, 0.24);
       arcadeAudio.playHurt();
+      triggerGamepadRumble(160, 0.45, 0.65);
     } else if (attacker?.isPlayer) {
       this.hitMarkerAlpha = 1.0;
       arcadeAudio.playHit(victim.hp <= 0);
+      triggerGamepadRumble(victim.hp <= 0 ? 150 : 65, 0.35, victim.hp <= 0 ? 0.55 : 0.18);
     }
 
     this.spawnBurst(
@@ -1527,12 +1530,26 @@ export class ArenaEngine {
   }
 
   private updatePlayer(player: FighterEntity, dt: number) {
+    // Poll connected Xbox / Bluetooth controller via HTML5 Gamepad API
+    const gp = readGamepadPlayInput();
+
     // Check if an enemy is within our generous magnetic aim-assist cone
     const assist = this.findAimAssistTarget(player);
 
-    // Smooth curved response for Right Aim Circle ("Apuntar") + ArrowLeft/ArrowRight
-    let rawTurn = this.shapeStickAxis(this.aimStick.x, 0.06, 1.55);
-    const rawPitch = this.shapeStickAxis(this.aimStick.y, 0.08, 1.65);
+    // Smooth curved response for Right Aim Circle + Xbox Right Stick + ArrowLeft/ArrowRight
+    const combinedAimX = THREE.MathUtils.clamp(
+      this.aimStick.x + (gp ? gp.aimX : 0),
+      -1,
+      1,
+    );
+    const combinedAimY = THREE.MathUtils.clamp(
+      this.aimStick.y + (gp ? gp.aimY : 0),
+      -1,
+      1,
+    );
+
+    let rawTurn = this.shapeStickAxis(combinedAimX, 0.06, 1.55);
+    const rawPitch = this.shapeStickAxis(combinedAimY, 0.08, 1.65);
     if (this.keys.has('ArrowLeft')) rawTurn -= 0.72;
     if (this.keys.has('ArrowRight')) rawTurn += 0.72;
     rawTurn = THREE.MathUtils.clamp(rawTurn, -1, 1);
@@ -1585,9 +1602,9 @@ export class ArenaEngine {
     }
 
     // First-person movement relative to player's current facing yaw
-    // Left circle (or WASD / ArrowUp / ArrowDown): forward/back & strafe left/right
-    let inX = this.joystickMove.x;
-    let inZ = this.joystickMove.z;
+    // Left circle + Xbox Left Stick + WASD / ArrowUp / ArrowDown
+    let inX = this.joystickMove.x + (gp ? gp.moveX : 0);
+    let inZ = this.joystickMove.z + (gp ? gp.moveZ : 0);
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) inZ -= 1;
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) inZ += 1;
     if (this.keys.has('KeyA')) inX -= 1;
@@ -1631,8 +1648,8 @@ export class ArenaEngine {
     } else {
       this.lockedTargetName = null;
       this.autoFiring = false;
-      // Optional manual test shot via Space
-      if (this.keys.has('Space') && player.fireCooldown <= 0) {
+      // Optional manual shot via Space, Xbox RT, or Xbox A
+      if ((this.keys.has('Space') || gp?.manualFire) && player.fireCooldown <= 0) {
         this.firePrimary(player, null);
       }
     }

@@ -17,6 +17,7 @@ import {
 } from './game/characters';
 import {ArenaEngine, type HudSnapshot} from './game/ArenaEngine';
 import {arcadeAudio} from './game/audio';
+import {getActiveGamepad} from './game/gamepad';
 import {TouchControls} from './components/TouchControls';
 
 const BEST_SCORE_STORAGE_KEY = 'critter_clash_3d_best_kills';
@@ -202,6 +203,132 @@ export default function App() {
     setMatchGreetingVisible(false);
     engineRef.current?.setPaused(false);
     engineRef.current?.returnToSelect();
+  }, []);
+
+  // Full Xbox Bluetooth Controller menu navigation (Character Select, Restart Modal, Match Over)
+  const menuStateRef = useRef({
+    mode: hud.mode,
+    restartOpen,
+    selectedId,
+    restartChoiceId,
+    handleSelectCharacter,
+    startMatchAs,
+    handleOpenRestartMenu,
+    handleCloseRestartMenu,
+    handleReturnSelect,
+    speakGreeting,
+  });
+  menuStateRef.current = {
+    mode: hud.mode,
+    restartOpen,
+    selectedId,
+    restartChoiceId,
+    handleSelectCharacter,
+    startMatchAs,
+    handleOpenRestartMenu,
+    handleCloseRestartMenu,
+    handleReturnSelect,
+    speakGreeting,
+  };
+
+  useEffect(() => {
+    let rafId = 0;
+    const prev = {
+      a: false,
+      b: false,
+      x: false,
+      start: false,
+      left: false,
+      right: false,
+    };
+
+    const cycleCharacter = (current: CharacterId, delta: number): CharacterId => {
+      const idx = CHARACTERS.findIndex((c) => c.id === current);
+      const nextIdx = (idx + delta + CHARACTERS.length) % CHARACTERS.length;
+      return CHARACTERS[nextIdx].id;
+    };
+
+    const poll = () => {
+      const gp = getActiveGamepad();
+      if (gp) {
+        const s = menuStateRef.current;
+        const a = Boolean(gp.buttons[0]?.pressed);
+        const b = Boolean(gp.buttons[1]?.pressed);
+        const x = Boolean(gp.buttons[2]?.pressed);
+        const start = Boolean(gp.buttons[9]?.pressed);
+        const stickX = gp.axes.length > 0 ? gp.axes[0] : 0;
+        const left = Boolean(
+          gp.buttons[14]?.pressed || gp.buttons[4]?.pressed || stickX < -0.65,
+        );
+        const right = Boolean(
+          gp.buttons[15]?.pressed || gp.buttons[5]?.pressed || stickX > 0.65,
+        );
+
+        const edgeA = a && !prev.a;
+        const edgeB = b && !prev.b;
+        const edgeX = x && !prev.x;
+        const edgeStart = start && !prev.start;
+        const edgeLeft = left && !prev.left;
+        const edgeRight = right && !prev.right;
+
+        if (s.mode === 'select') {
+          if (edgeLeft) {
+            s.handleSelectCharacter(cycleCharacter(s.selectedId, -1));
+          } else if (edgeRight) {
+            s.handleSelectCharacter(cycleCharacter(s.selectedId, 1));
+          } else if (edgeX) {
+            engineRef.current?.triggerShowcaseTaunt();
+            s.speakGreeting(s.selectedId);
+          } else if (edgeA || edgeStart) {
+            s.startMatchAs(s.selectedId);
+          }
+        } else if (s.mode === 'playing') {
+          if (s.restartOpen) {
+            if (edgeLeft) {
+              const nextId = cycleCharacter(s.restartChoiceId, -1);
+              setRestartChoiceId(nextId);
+              s.speakGreeting(nextId);
+            } else if (edgeRight) {
+              const nextId = cycleCharacter(s.restartChoiceId, 1);
+              setRestartChoiceId(nextId);
+              s.speakGreeting(nextId);
+            } else if (edgeA) {
+              s.startMatchAs(s.restartChoiceId);
+            } else if (edgeB || edgeStart) {
+              s.handleCloseRestartMenu();
+            }
+          } else if (edgeStart) {
+            s.handleOpenRestartMenu();
+          }
+        } else if (s.mode === 'gameover') {
+          if (edgeLeft) {
+            const nextId = cycleCharacter(s.selectedId, -1);
+            setSelectedId(nextId);
+            s.speakGreeting(nextId);
+          } else if (edgeRight) {
+            const nextId = cycleCharacter(s.selectedId, 1);
+            setSelectedId(nextId);
+            s.speakGreeting(nextId);
+          } else if (edgeA || edgeStart) {
+            s.startMatchAs(s.selectedId);
+          } else if (edgeB) {
+            s.handleReturnSelect();
+          }
+        }
+
+        prev.a = a;
+        prev.b = b;
+        prev.x = x;
+        prev.start = start;
+        prev.left = left;
+        prev.right = right;
+      }
+
+      rafId = requestAnimationFrame(poll);
+    };
+
+    rafId = requestAnimationFrame(poll);
+    return () => cancelAnimationFrame(rafId);
   }, []);
 
   const handleToggleMute = useCallback(() => {
