@@ -12,6 +12,8 @@ import {
   ARENA_HALF_W,
   buildSingleArena,
   type ArenaObstacle,
+  type GunshipRig,
+  type SmokePlume,
 } from './arena';
 import {arcadeAudio} from './audio';
 import {
@@ -211,6 +213,8 @@ export class ArenaEngine {
   private obstacles: ArenaObstacle[] = [];
   private spawnPoints: THREE.Vector3[] = [];
   private animatedFlags: THREE.Mesh[] = [];
+  private gunship: GunshipRig | null = null;
+  private smokePlumes: SmokePlume[] = [];
 
   private fighters: FighterEntity[] = [];
   private projectiles: ProjectileEntity[] = [];
@@ -269,12 +273,12 @@ export class ArenaEngine {
     this.isSoftwareGl = detectSoftwareWebGL();
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x1e293b);
-    this.scene.fog = new THREE.FogExp2(0x1e293b, 0.0105);
+    this.scene.background = new THREE.Color(0x9b8a77);
+    this.scene.fog = new THREE.FogExp2(0x9b8a77, 0.0088);
 
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || window.innerHeight;
-    this.camera = new THREE.PerspectiveCamera(48, w / h, 0.08, 160);
+    this.camera = new THREE.PerspectiveCamera(48, w / h, 0.08, 280);
     this.camera.position.set(0, 4.2, 8.2);
     this.scene.add(this.camera);
 
@@ -284,7 +288,7 @@ export class ArenaEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.08;
     this.renderer.setPixelRatio(
       this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2),
     );
@@ -298,35 +302,37 @@ export class ArenaEngine {
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     pmrem.dispose();
 
-    // Indoor High-Bay Airsoft Warehouse Lighting Rig
-    const hemi = new THREE.HemisphereLight(0xe2e8f0, 0x334155, 1.05);
+    // Outdoor Call of Duty Golden-Hour Combat Lighting Rig
+    const hemi = new THREE.HemisphereLight(0xa3bdd6, 0x5c4c3a, 0.96);
     this.scene.add(hemi);
 
-    const bayKey = new THREE.DirectionalLight(0xfffbeb, 1.8);
-    bayKey.position.set(10, 22, 12);
-    bayKey.castShadow = !this.isSoftwareGl;
-    bayKey.shadow.mapSize.set(2048, 2048);
-    bayKey.shadow.camera.left = -28;
-    bayKey.shadow.camera.right = 28;
-    bayKey.shadow.camera.top = 28;
-    bayKey.shadow.camera.bottom = -28;
-    bayKey.shadow.camera.near = 2;
-    bayKey.shadow.camera.far = 65;
-    bayKey.shadow.bias = -0.0005;
-    bayKey.shadow.normalBias = 0.02;
-    this.scene.add(bayKey);
+    const sunKey = new THREE.DirectionalLight(0xffdfba, 2.25);
+    sunKey.position.set(24, 32, 18);
+    sunKey.castShadow = !this.isSoftwareGl;
+    sunKey.shadow.mapSize.set(2048, 2048);
+    sunKey.shadow.camera.left = -30;
+    sunKey.shadow.camera.right = 30;
+    sunKey.shadow.camera.top = 30;
+    sunKey.shadow.camera.bottom = -30;
+    sunKey.shadow.camera.near = 2;
+    sunKey.shadow.camera.far = 85;
+    sunKey.shadow.bias = -0.0005;
+    sunKey.shadow.normalBias = 0.02;
+    this.scene.add(sunKey);
 
-    const fillRim = new THREE.DirectionalLight(0x93c5fd, 0.85);
-    fillRim.position.set(-14, 16, -14);
-    this.scene.add(fillRim);
+    const skyRim = new THREE.DirectionalLight(0x8bb0cf, 0.72);
+    skyRim.position.set(-22, 18, -20);
+    this.scene.add(skyRim);
 
-    // Build single indoor CQB airsoft warehouse arena
+    // Build outdoor urban tactical combat arena
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     const built = buildSingleArena(maxAniso);
     this.scene.add(built.group);
     this.obstacles = built.obstacles;
     this.spawnPoints = built.spawnPoints;
     this.animatedFlags = built.animatedFlags;
+    this.gunship = built.gunship;
+    this.smokePlumes = built.smokePlumes;
 
     // Health pickups
     for (const spot of built.pickupSpots) {
@@ -1986,13 +1992,36 @@ export class ArenaEngine {
   private stepSimulation(dt: number) {
     this.elapsed += dt;
 
-    // Flutter stadium pennant banners gently
+    // Flutter tactical outpost flags in desert wind
     this.animatedFlags.forEach((flag, idx) => {
-      flag.rotation.y = Math.sin(this.elapsed * 3.2 + idx * 0.7) * 0.22;
+      flag.rotation.y = Math.sin(this.elapsed * 3.4 + idx * 0.7) * 0.24;
     });
 
+    // Patrol combat gunship helicopter overhead with spinning rotors
+    if (this.gunship) {
+      const orbitA = this.elapsed * 0.22;
+      const orbitR = 36;
+      this.gunship.root.position.set(
+        Math.cos(orbitA) * orbitR,
+        24 + Math.sin(this.elapsed * 0.9) * 1.1,
+        Math.sin(orbitA) * orbitR,
+      );
+      this.gunship.root.rotation.y = -orbitA;
+      this.gunship.root.rotation.z = 0.16; // Slight tactical bank into turn
+      this.gunship.root.rotation.x = 0.07; // Forward nose pitch
+      this.gunship.mainRotor.rotation.y += dt * 26;
+      this.gunship.tailRotor.rotation.x += dt * 34;
+    }
+
+    // Drift distant warzone smoke plumes upward
+    for (const s of this.smokePlumes) {
+      const cycle = ((this.elapsed * s.speed + s.phase) % 10) / 10;
+      s.mesh.position.y = s.baseY + cycle * 9.5;
+      s.mesh.rotation.y += dt * 0.28;
+    }
+
     if (this.mode === 'select') {
-      // Smooth turntable showcase of the selected 3D cartoon animal in the center of the arena
+      // Smooth turntable showcase of the selected 3D cartoon animal on the central LZ helipad
       const orbitAngle = this.elapsed * 0.42;
       _v1.set(Math.sin(orbitAngle) * 7.2, 3.6, Math.cos(orbitAngle) * 7.2);
       this.camera.position.lerp(_v1, 1 - Math.exp(-5 * dt));
@@ -2017,11 +2046,11 @@ export class ArenaEngine {
     }
 
     if (this.mode === 'gameover') {
-      // Slow cinematic indoor warehouse victory orbit under the ceiling rafters
-      const a = this.elapsed * 0.24;
-      _v1.set(Math.sin(a) * 16, 7.6, Math.cos(a) * 16);
+      // Cinematic outdoor aerial victory sweep over the combat zone
+      const a = this.elapsed * 0.22;
+      _v1.set(Math.sin(a) * 21, 11.5, Math.cos(a) * 21);
       this.camera.position.lerp(_v1, 1 - Math.exp(-3 * dt));
-      this.camera.lookAt(0, 1.2, 0);
+      this.camera.lookAt(0, 1.4, 0);
       this.updateParticles(dt);
       return;
     }

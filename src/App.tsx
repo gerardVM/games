@@ -458,7 +458,7 @@ export default function App() {
       {hud.mode === 'playing' && hud.playerRespawning && (
         <div className="pointer-events-none fixed inset-0 z-10 flex items-center justify-center">
           <div className="rounded-xl bg-slate-950/88 border border-white/15 px-5 py-2.5 font-display text-sm font-bold text-amber-300 shadow-xl">
-            Respawning in CQB Arena...
+            Redeploying to Combat Zone...
           </div>
         </div>
       )}
@@ -473,7 +473,7 @@ export default function App() {
           <div className="mt-1 flex items-center gap-2 text-xs text-slate-300 whitespace-nowrap">
             <span>The Veldaderos</span>
             <span aria-hidden="true">·</span>
-            <span>Indoor Airsoft</span>
+            <span>Tactical Combat</span>
             <span aria-hidden="true">·</span>
             <span className="font-mono-num text-amber-400">Best {bestKills} KO</span>
           </div>
