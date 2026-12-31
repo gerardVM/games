@@ -25,6 +25,7 @@ export interface GamepadPlayInput {
   aimX: number; // Right stick X (-1..1)
   aimY: number; // Right stick Y (-1..1)
   manualFire: boolean; // RT or A
+  jetpack: boolean; // LB, LT, or B
 }
 
 export function getActiveGamepad(): GamepadWithHaptics | null {
@@ -59,6 +60,9 @@ export function readGamepadPlayInput(): GamepadPlayInput | null {
 
   const rtPressed = Boolean(gp.buttons[7] && (gp.buttons[7].pressed || gp.buttons[7].value > 0.35));
   const aPressed = Boolean(gp.buttons[0]?.pressed);
+  const bPressed = Boolean(gp.buttons[1]?.pressed);
+  const lbPressed = Boolean(gp.buttons[4]?.pressed);
+  const ltPressed = Boolean(gp.buttons[6] && (gp.buttons[6].pressed || gp.buttons[6].value > 0.35));
 
   return {
     moveX,
@@ -66,6 +70,7 @@ export function readGamepadPlayInput(): GamepadPlayInput | null {
     aimX,
     aimY,
     manualFire: rtPressed || aPressed,
+    jetpack: lbPressed || ltPressed || bPressed,
   };
 }
 

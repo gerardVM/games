@@ -212,7 +212,7 @@ export function buildAirsoftArena(maxAniso: number): ArenaBuildResult {
     roughness: 0.65,
     metalness: 0.35,
   });
-  const wallH = 12.5;
+  const wallH = 16.5;
   const wallOffset = ARENA_HALF_W + 1.0;
 
   const wallConfigs: [number, number, number][] = [
@@ -259,17 +259,17 @@ export function buildAirsoftArena(maxAniso: number): ArenaBuildResult {
     roughness: 0.1,
   });
 
-  for (const bz of [-16, -5.5, 5.5, 16]) {
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(arenaSize, 0.7, 0.65), trussMat);
+  for (const bz of [-30, -15, 0, 15, 30]) {
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(arenaSize, 0.75, 0.65), trussMat);
     beam.position.set(0, wallH - 0.6, bz);
     group.add(beam);
 
-    for (const lx of [-15, 0, 15]) {
-      const fixture = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.28, 1.1), lampHousingMat);
+    for (const lx of [-26, 0, 26]) {
+      const fixture = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.28, 1.15), lampHousingMat);
       fixture.position.set(lx, wallH - 1.05, bz);
       group.add(fixture);
 
-      const led = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.85), lampGlowMat);
+      const led = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 0.88), lampGlowMat);
       led.rotation.x = Math.PI / 2;
       led.position.set(lx, wallH - 1.2, bz);
       group.add(led);
@@ -278,7 +278,7 @@ export function buildAirsoftArena(maxAniso: number): ArenaBuildResult {
 
   // Structural corner steel I-columns
   for (const sx of [-wallOffset + 0.5, wallOffset - 0.5]) {
-    for (const sz of [-wallOffset + 0.5, wallOffset - 0.5, 0]) {
+    for (const sz of [-wallOffset + 0.5, -18, 0, 18, wallOffset - 0.5]) {
       const col = new THREE.Mesh(new THREE.BoxGeometry(1.1, wallH, 1.1), trussMat);
       col.position.set(sx, wallH / 2, sz);
       col.castShadow = true;
@@ -289,26 +289,26 @@ export function buildAirsoftArena(maxAniso: number): ArenaBuildResult {
   // Hanging CQB banners
   const bannerColors = [0xef4444, 0x3b82f6, 0xf59e0b, 0x10b981];
   for (let i = 0; i < 4; i++) {
-    const bx = (i - 1.5) * 11;
+    const bx = (i - 1.5) * 18;
     const banner = new THREE.Mesh(
-      new THREE.PlaneGeometry(3.2, 1.6),
+      new THREE.PlaneGeometry(4.2, 2.0),
       new THREE.MeshStandardMaterial({
         color: bannerColors[i],
         roughness: 0.65,
         side: THREE.DoubleSide,
       }),
     );
-    banner.position.set(bx, wallH - 2.4, -wallOffset + 0.8);
+    banner.position.set(bx, wallH - 3.0, -wallOffset + 0.8);
     group.add(banner);
     animatedFlags.push(banner);
   }
 
   // CQB Plywood Bunker Walls
   const bunkerSpecs: [number, number, number, string][] = [
-    [9.5, 9.5, Math.PI / 4, 'CQB 01'],
-    [-9.5, 9.5, -Math.PI / 4, 'CQB 02'],
-    [9.5, -9.5, -Math.PI / 4, 'CQB 03'],
-    [-9.5, -9.5, Math.PI / 4, 'CQB 04'],
+    [15.5, 15.5, Math.PI / 4, 'CQB 01'],
+    [-15.5, 15.5, -Math.PI / 4, 'CQB 02'],
+    [15.5, -15.5, -Math.PI / 4, 'CQB 03'],
+    [-15.5, -15.5, Math.PI / 4, 'CQB 04'],
   ];
   const timberPostMat = new THREE.MeshStandardMaterial({
     color: 0x5c3a1e,
@@ -356,10 +356,10 @@ export function buildAirsoftArena(maxAniso: number): ArenaBuildResult {
     metalness: 0.08,
   });
   const tireCoords: [number, number][] = [
-    [0, 15.5],
-    [0, -15.5],
-    [15.5, 0],
-    [-15.5, 0],
+    [0, 25.5],
+    [0, -25.5],
+    [25.5, 0],
+    [-25.5, 0],
   ];
   for (const [tx, tz] of tireCoords) {
     const stack = new THREE.Group();
@@ -390,10 +390,10 @@ export function buildAirsoftArena(maxAniso: number): ArenaBuildResult {
   // Oil Drum Clusters
   const barrelColors = [0xea580c, 0x2563eb, 0x4d7c0f, 0xdc2626];
   const barrelCoords: [number, number][] = [
-    [16.5, 16.5],
-    [-16.5, 16.5],
-    [16.5, -16.5],
-    [-16.5, -16.5],
+    [28.5, 28.5],
+    [-28.5, 28.5],
+    [28.5, -28.5],
+    [-28.5, -28.5],
   ];
   barrelCoords.forEach(([bx, bz], idx) => {
     const cluster = new THREE.Group();
@@ -444,8 +444,10 @@ export function buildAirsoftArena(maxAniso: number): ArenaBuildResult {
     metalness: 0.04,
   });
   for (const [cx, cz, rot] of [
-    [0, 4.8, 0.12],
-    [0, -4.8, -0.15],
+    [0, 8.8, 0.12],
+    [0, -8.8, -0.15],
+    [11.0, 0, Math.PI / 2 + 0.1],
+    [-11.0, 0, -Math.PI / 2 - 0.1],
   ] as [number, number, number][]) {
     const stack = new THREE.Group();
     stack.position.set(cx, 0, cz);
@@ -479,19 +481,19 @@ export function buildAirsoftArena(maxAniso: number): ArenaBuildResult {
     lighting: {
       background: 0x1e293b,
       fogColor: 0x1e293b,
-      fogDensity: 0.0105,
+      fogDensity: 0.0062,
       exposure: 1.12,
       hemiSky: 0xe2e8f0,
       hemiGround: 0x334155,
       hemiIntensity: 1.05,
       keyColor: 0xfffbeb,
-      keyIntensity: 1.8,
-      keyPos: [10, 22, 12],
+      keyIntensity: 1.85,
+      keyPos: [16, 32, 18],
       rimColor: 0x93c5fd,
       rimIntensity: 0.85,
-      rimPos: [-14, 16, -14],
-      gameoverOrbitRadius: 16,
-      gameoverOrbitY: 7.6,
+      rimPos: [-22, 22, -22],
+      gameoverOrbitRadius: 28,
+      gameoverOrbitY: 12.2,
     },
   };
 }
@@ -625,7 +627,7 @@ export function buildRestaurantArena(maxAniso: number): ArenaBuildResult {
   const animatedFlags: THREE.Mesh[] = [];
 
   const arenaSize = ARENA_HALF_W * 2 + 2;
-  const wallH = 10.8;
+  const wallH = 15.5;
   const wallOffset = ARENA_HALF_W + 1.0;
 
   // Shared restaurant materials
@@ -726,7 +728,7 @@ export function buildRestaurantArena(maxAniso: number): ArenaBuildResult {
   ceiling.position.y = wallH;
   group.add(ceiling);
 
-  for (const bz of [-15, -5, 5, 15]) {
+  for (const bz of [-30, -15, 0, 15, 30]) {
     const beam = new THREE.Mesh(
       new THREE.BoxGeometry(arenaSize, 0.55, 0.55),
       walnutWoodMat,
@@ -736,26 +738,26 @@ export function buildRestaurantArena(maxAniso: number): ArenaBuildResult {
   }
 
   // 9 ornate hanging bistro pendant chandeliers
-  for (const cx of [-13, 0, 13]) {
-    for (const cz of [-13, 0, 13]) {
+  for (const cx of [-24, 0, 24]) {
+    for (const cz of [-24, 0, 24]) {
       const ch = new THREE.Group();
-      ch.position.set(cx, wallH - 1.9, cz);
+      ch.position.set(cx, wallH - 2.1, cz);
 
       const rod = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.06, 0.06, 2.0, 8),
+        new THREE.CylinderGeometry(0.06, 0.06, 2.2, 8),
         brassMat,
       );
-      rod.position.y = 0.9;
+      rod.position.y = 1.0;
       ch.add(rod);
 
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.08, 8, 18), brassMat);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.08, 8, 18), brassMat);
       ring.rotation.x = Math.PI / 2;
       ch.add(ring);
 
       for (let b = 0; b < 4; b++) {
         const a = (b / 4) * Math.PI * 2;
-        const globe = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 10), warmGlowMat);
-        globe.position.set(Math.cos(a) * 1.05, 0.16, Math.sin(a) * 1.05);
+        const globe = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 10), warmGlowMat);
+        globe.position.set(Math.cos(a) * 1.25, 0.16, Math.sin(a) * 1.25);
         ch.add(globe);
       }
       group.add(ch);
@@ -766,24 +768,24 @@ export function buildRestaurantArena(maxAniso: number): ArenaBuildResult {
   const drapeColors = [0x991b1b, 0xb45309, 0x991b1b, 0xb45309];
   for (let i = 0; i < 4; i++) {
     const drape = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.6, 2.2),
+      new THREE.PlaneGeometry(3.4, 2.8),
       new THREE.MeshStandardMaterial({
         color: drapeColors[i],
         roughness: 0.78,
         side: THREE.DoubleSide,
       }),
     );
-    drape.position.set((i - 1.5) * 11, wallH - 2.6, -wallOffset + 0.65);
+    drape.position.set((i - 1.5) * 18, wallH - 3.2, -wallOffset + 0.65);
     group.add(drape);
     animatedFlags.push(drape);
   }
 
   // 3. INNER DIAGONAL COVER: 4x Plush Burgundy Velvet Dining Booths + Brass Partitions
   const boothSpecs: [number, number, number][] = [
-    [9.5, 9.5, Math.PI / 4],
-    [-9.5, 9.5, -Math.PI / 4],
-    [9.5, -9.5, -Math.PI / 4],
-    [-9.5, -9.5, Math.PI / 4],
+    [15.5, 15.5, Math.PI / 4],
+    [-15.5, 15.5, -Math.PI / 4],
+    [15.5, -15.5, -Math.PI / 4],
+    [-15.5, -15.5, Math.PI / 4],
   ];
   for (const [bx, bz, rotY] of boothSpecs) {
     const booth = new THREE.Group();
@@ -855,8 +857,8 @@ export function buildRestaurantArena(maxAniso: number): ArenaBuildResult {
   // 4. CARDINAL MID-OUTER COVER:
   // North & South: Marble Bistro Bar & Open Kitchen Pass Counters with Stools & Espresso Machine
   for (const [bx, bz, rotY] of [
-    [0, 15.5, Math.PI],
-    [0, -15.5, 0],
+    [0, 25.5, Math.PI],
+    [0, -25.5, 0],
   ] as [number, number, number][]) {
     const bar = new THREE.Group();
     bar.position.set(bx, 0, bz);
@@ -915,8 +917,8 @@ export function buildRestaurantArena(maxAniso: number): ArenaBuildResult {
 
   // East & West: Round White-Tablecloth Banquet Tables + Dining Chairs
   for (const [tx, tz] of [
-    [15.5, 0],
-    [-15.5, 0],
+    [25.5, 0],
+    [-25.5, 0],
   ] as [number, number][]) {
     const banquet = new THREE.Group();
     banquet.position.set(tx, 0, tz);
@@ -975,10 +977,10 @@ export function buildRestaurantArena(maxAniso: number): ArenaBuildResult {
 
   // 5. OUTER CORNERS: 4x Tall Oak Wine Cellar Racks & Sommelier Cabinets
   const cornerCoords: [number, number, number][] = [
-    [16.5, 16.5, -Math.PI / 4],
-    [-16.5, 16.5, Math.PI / 4],
-    [16.5, -16.5, (-3 * Math.PI) / 4],
-    [-16.5, -16.5, (3 * Math.PI) / 4],
+    [28.5, 28.5, -Math.PI / 4],
+    [-28.5, 28.5, Math.PI / 4],
+    [28.5, -28.5, (-3 * Math.PI) / 4],
+    [-28.5, -28.5, (3 * Math.PI) / 4],
   ];
   for (const [cx, cz, rotY] of cornerCoords) {
     const rack = new THREE.Group();
@@ -1013,8 +1015,10 @@ export function buildRestaurantArena(maxAniso: number): ArenaBuildResult {
 
   // 6. CENTRAL DINING FLOOR COVER: 2x Rolling Brass Dessert / Flambé Carts
   for (const [cx, cz, rotY] of [
-    [0, 5.0, 0.14],
-    [0, -5.0, -0.14],
+    [0, 8.8, 0.14],
+    [0, -8.8, -0.14],
+    [11.0, 0, Math.PI / 2 + 0.1],
+    [-11.0, 0, -Math.PI / 2 - 0.1],
   ] as [number, number, number][]) {
     const cart = new THREE.Group();
     cart.position.set(cx, 0, cz);
@@ -1070,19 +1074,19 @@ export function buildRestaurantArena(maxAniso: number): ArenaBuildResult {
     lighting: {
       background: 0x261812,
       fogColor: 0x261812,
-      fogDensity: 0.0095,
+      fogDensity: 0.0058,
       exposure: 1.14,
       hemiSky: 0xfde68a,
       hemiGround: 0x451a03,
       hemiIntensity: 1.0,
       keyColor: 0xffdfb3,
       keyIntensity: 2.05,
-      keyPos: [8, 20, 10],
+      keyPos: [14, 28, 16],
       rimColor: 0xfca5a5,
       rimIntensity: 0.65,
-      rimPos: [-12, 14, -12],
-      gameoverOrbitRadius: 15.5,
-      gameoverOrbitY: 7.2,
+      rimPos: [-20, 18, -20],
+      gameoverOrbitRadius: 27,
+      gameoverOrbitY: 11.8,
     },
   };
 }
@@ -1293,7 +1297,7 @@ export function buildPaintballArena(maxAniso: number): ArenaBuildResult {
 
   // 1. Bright Blue Sunny Tournament Sky Dome
   const sky = new THREE.Mesh(
-    new THREE.SphereGeometry(135, 32, 20),
+    new THREE.SphereGeometry(225, 32, 20),
     new THREE.MeshBasicMaterial({
       map: createSunnySkyTexture(),
       side: THREE.BackSide,
@@ -1305,7 +1309,7 @@ export function buildPaintballArena(maxAniso: number): ArenaBuildResult {
 
   // 2. Expansive Outdoor Grass Parkland beyond the speedball field
   const outerGrass = new THREE.Mesh(
-    new THREE.PlaneGeometry(240, 240),
+    new THREE.PlaneGeometry(360, 360),
     new THREE.MeshStandardMaterial({
       color: 0x3b6e35,
       roughness: 0.94,
@@ -1333,7 +1337,7 @@ export function buildPaintballArena(maxAniso: number): ArenaBuildResult {
 
   // 4. Perimeter Pro Paintball Safety Netting + Steel Posts + Low Sponsor Boards
   const wallOffset = ARENA_HALF_W + 1.0;
-  const netH = 6.2;
+  const netH = 8.6;
   const postMat = new THREE.MeshStandardMaterial({
     color: 0x1e293b,
     roughness: 0.45,
@@ -1375,8 +1379,8 @@ export function buildPaintballArena(maxAniso: number): ArenaBuildResult {
     side.add(net);
 
     // Netting poles
-    for (let px = -24; px <= 24; px += 8) {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, netH + 1.2, 8), postMat);
+    for (let px = -40; px <= 40; px += 10) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, netH + 1.2, 8), postMat);
       pole.position.set(px, (netH + 1.2) / 2, 0);
       side.add(pole);
     }
@@ -1388,12 +1392,12 @@ export function buildPaintballArena(maxAniso: number): ArenaBuildResult {
   const treeTrunkMat = new THREE.MeshStandardMaterial({color: 0x5c3a21, roughness: 0.9});
   const pineMat = new THREE.MeshStandardMaterial({color: 0x1e5229, roughness: 0.86});
   const pineLightMat = new THREE.MeshStandardMaterial({color: 0x2b6e38, roughness: 0.84});
-  for (let i = 0; i < 28; i++) {
-    const angle = (i / 28) * Math.PI * 2;
-    const radius = 38 + (i % 3) * 9;
+  for (let i = 0; i < 36; i++) {
+    const angle = (i / 36) * Math.PI * 2;
+    const radius = 58 + (i % 3) * 11;
     const tree = new THREE.Group();
     tree.position.set(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
-    const scale = 0.85 + (i % 4) * 0.22;
+    const scale = 0.9 + (i % 4) * 0.24;
     tree.scale.setScalar(scale);
 
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.58, 3.6, 8), treeTrunkMat);
@@ -1418,11 +1422,11 @@ export function buildPaintballArena(maxAniso: number): ArenaBuildResult {
 
   // Spectator bleachers along West & East sidelines outside the net
   const bleacherMat = new THREE.MeshStandardMaterial({color: 0x94a3b8, roughness: 0.5, metalness: 0.5});
-  for (const sideX of [-32, 32]) {
+  for (const sideX of [-50, 50]) {
     const stand = new THREE.Group();
     stand.position.set(sideX, 0, 0);
     for (let step = 0; step < 4; step++) {
-      const bench = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.55, 24), bleacherMat);
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.55, 44), bleacherMat);
       bench.position.set(Math.sign(sideX) * step * 1.1, 0.5 + step * 0.72, 0);
       stand.add(bench);
     }
@@ -1432,37 +1436,37 @@ export function buildPaintballArena(maxAniso: number): ArenaBuildResult {
   // 4 Corner Stadium Floodlights + Fluttering Tournament Flags
   const flagPalette = [0xec4899, 0x06b6d4, 0xfacc15, 0x22c55e];
   const corners: [number, number][] = [
-    [27.5, -27.5],
-    [-27.5, -27.5],
-    [27.5, 27.5],
-    [-27.5, 27.5],
+    [46, -46],
+    [-46, -46],
+    [46, 46],
+    [-46, 46],
   ];
   corners.forEach(([fx, fz], idx) => {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 15, 8), postMat);
-    pole.position.set(fx, 7.5, fz);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.32, 20, 8), postMat);
+    pole.position.set(fx, 10, fz);
     group.add(pole);
 
     const lightHead = new THREE.Mesh(
-      new THREE.BoxGeometry(2.6, 1.1, 0.5),
+      new THREE.BoxGeometry(3.2, 1.3, 0.55),
       new THREE.MeshStandardMaterial({
         color: 0xf8fafc,
         emissive: 0xffffff,
         emissiveIntensity: 0.9,
       }),
     );
-    lightHead.position.set(fx, 15, fz);
+    lightHead.position.set(fx, 20, fz);
     lightHead.lookAt(0, 0, 0);
     group.add(lightHead);
 
     const flag = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.8, 1.3),
+      new THREE.PlaneGeometry(3.6, 1.6),
       new THREE.MeshStandardMaterial({
         color: flagPalette[idx],
         roughness: 0.6,
         side: THREE.DoubleSide,
       }),
     );
-    flag.position.set(fx, 12.6, fz);
+    flag.position.set(fx, 16.5, fz);
     group.add(flag);
     animatedFlags.push(flag);
   });
@@ -1491,10 +1495,10 @@ export function buildPaintballArena(maxAniso: number): ArenaBuildResult {
 
   // 5. INNER DIAGONAL COVER: 4x Iconic Inflatable "Dorito" Pyramid & Tall Brick Airballs
   const diagSpecs: [number, number, number, THREE.Material][] = [
-    [9.5, 9.5, Math.PI / 4, airYellowMat],
-    [-9.5, 9.5, -Math.PI / 4, airCyanMat],
-    [9.5, -9.5, -Math.PI / 4, airRedMat],
-    [-9.5, -9.5, Math.PI / 4, airOrangeMat],
+    [15.5, 15.5, Math.PI / 4, airYellowMat],
+    [-15.5, 15.5, -Math.PI / 4, airCyanMat],
+    [15.5, -15.5, -Math.PI / 4, airRedMat],
+    [-15.5, -15.5, Math.PI / 4, airOrangeMat],
   ];
   for (const [bx, bz, rotY, mat] of diagSpecs) {
     const bunker = new THREE.Group();
@@ -1522,8 +1526,8 @@ export function buildPaintballArena(maxAniso: number): ArenaBuildResult {
   // 6. CARDINAL MID-OUTER COVER:
   // North & South: Inflatable "Snake" Horizontal Airball Tubes
   for (const [sx, sz, mat] of [
-    [0, 15.5, airOrangeMat],
-    [0, -15.5, airCyanMat],
+    [0, 25.5, airOrangeMat],
+    [0, -25.5, airCyanMat],
   ] as [number, number, THREE.Material][]) {
     const snake = new THREE.Group();
     snake.position.set(sx, 0, sz);
@@ -1552,8 +1556,8 @@ export function buildPaintballArena(maxAniso: number): ArenaBuildResult {
 
   // East & West: Tall Inflatable "Can" & "Temple" Airball Clusters
   for (const [cx, cz, mat] of [
-    [15.5, 0, airRedMat],
-    [-15.5, 0, airYellowMat],
+    [25.5, 0, airRedMat],
+    [-25.5, 0, airYellowMat],
   ] as [number, number, THREE.Material][]) {
     const cluster = new THREE.Group();
     cluster.position.set(cx, 0, cz);
@@ -1575,10 +1579,10 @@ export function buildPaintballArena(maxAniso: number): ArenaBuildResult {
 
   // 7. OUTER CORNERS: 4x Corner Inflatable Aztec Cubes + Mini Wedges
   const cornerAir: [number, number, THREE.Material][] = [
-    [16.5, 16.5, airCyanMat],
-    [-16.5, 16.5, airRedMat],
-    [16.5, -16.5, airYellowMat],
-    [-16.5, -16.5, airOrangeMat],
+    [28.5, 28.5, airCyanMat],
+    [-28.5, 28.5, airRedMat],
+    [28.5, -28.5, airYellowMat],
+    [-28.5, -28.5, airOrangeMat],
   ];
   for (const [ax, az, mat] of cornerAir) {
     const pod = new THREE.Group();
@@ -1595,10 +1599,12 @@ export function buildPaintballArena(maxAniso: number): ArenaBuildResult {
     obstacles.push({x: ax, z: az, radius: 1.65, height: 2.1, kind: 'depot'});
   }
 
-  // 8. CENTRAL 50-YARD LINE COVER: Twin Inflatable X-Ball Wedges
+  // 8. CENTRAL 50-YARD LINE COVER: Inflatable X-Ball Wedges
   for (const [mx, mz, rot, mat] of [
-    [0, 5.0, 0.08, airRedMat],
-    [0, -5.0, -0.08, airYellowMat],
+    [0, 8.8, 0.08, airRedMat],
+    [0, -8.8, -0.08, airYellowMat],
+    [11.0, 0, Math.PI / 2, airCyanMat],
+    [-11.0, 0, -Math.PI / 2, airOrangeMat],
   ] as [number, number, number, THREE.Material][]) {
     const mid = new THREE.Group();
     mid.position.set(mx, 0, mz);
@@ -1627,19 +1633,19 @@ export function buildPaintballArena(maxAniso: number): ArenaBuildResult {
     lighting: {
       background: 0x8ec5ea,
       fogColor: 0x8ec5ea,
-      fogDensity: 0.0058,
+      fogDensity: 0.0038,
       exposure: 1.06,
       hemiSky: 0x93c5fd,
       hemiGround: 0x2f6b35,
       hemiIntensity: 1.08,
       keyColor: 0xfff8e7,
       keyIntensity: 2.2,
-      keyPos: [22, 34, 16],
+      keyPos: [34, 48, 26],
       rimColor: 0xbae6fd,
       rimIntensity: 0.65,
-      rimPos: [-18, 20, -18],
-      gameoverOrbitRadius: 21,
-      gameoverOrbitY: 11.5,
+      rimPos: [-28, 28, -28],
+      gameoverOrbitRadius: 34,
+      gameoverOrbitY: 16,
     },
   };
 }
@@ -2023,7 +2029,7 @@ export function buildSpaceArena(maxAniso: number): ArenaBuildResult {
 
   // 1. Deep-Space Starfield & Nebula Sky Dome
   const sky = new THREE.Mesh(
-    new THREE.SphereGeometry(165, 32, 22),
+    new THREE.SphereGeometry(235, 32, 22),
     new THREE.MeshBasicMaterial({
       map: createSpaceSkyTexture(),
       side: THREE.BackSide,
@@ -2036,12 +2042,12 @@ export function buildSpaceArena(maxAniso: number): ArenaBuildResult {
   // 2. GIANT CELESTIAL PLANETS LOOMING ALL AROUND THE ORBITAL ARENA!
   // A) Massive Banded Ringed Gas Giant (Saturn/Jupiter) to the North-East
   const saturnGroup = new THREE.Group();
-  saturnGroup.position.set(44, 24, -68);
+  saturnGroup.position.set(74, 34, -104);
   saturnGroup.rotation.z = 0.32;
   saturnGroup.rotation.x = 0.18;
 
   const saturnBody = new THREE.Mesh(
-    new THREE.SphereGeometry(18, 32, 24),
+    new THREE.SphereGeometry(24, 32, 24),
     new THREE.MeshStandardMaterial({
       map: createGasGiantTexture(maxAniso),
       roughness: 0.72,
@@ -2052,7 +2058,7 @@ export function buildSpaceArena(maxAniso: number): ArenaBuildResult {
   animatedOrbitals.push(saturnBody);
 
   const saturnRing = new THREE.Mesh(
-    new THREE.RingGeometry(23, 35, 64),
+    new THREE.RingGeometry(30, 46, 64),
     new THREE.MeshStandardMaterial({
       color: 0xe6c89c,
       side: THREE.DoubleSide,
@@ -2065,7 +2071,7 @@ export function buildSpaceArena(maxAniso: number): ArenaBuildResult {
   saturnGroup.add(saturnRing);
 
   const saturnInnerRing = new THREE.Mesh(
-    new THREE.RingGeometry(20.5, 22.5, 48),
+    new THREE.RingGeometry(27, 29.5, 48),
     new THREE.MeshStandardMaterial({
       color: 0x93c5fd,
       side: THREE.DoubleSide,
@@ -2080,23 +2086,23 @@ export function buildSpaceArena(maxAniso: number): ArenaBuildResult {
 
   // B) Cratered Red Planet (Mars) to the South-West
   const mars = new THREE.Mesh(
-    new THREE.SphereGeometry(13.5, 28, 22),
+    new THREE.SphereGeometry(18, 28, 22),
     new THREE.MeshStandardMaterial({
       map: createPlanetTexture('#c2410c', '#fb923c', 'rgba(67, 20, 7, 0.55)', maxAniso),
       roughness: 0.85,
       metalness: 0.04,
     }),
   );
-  mars.position.set(-54, 18, 52);
+  mars.position.set(-84, 26, 82);
   group.add(mars);
   animatedOrbitals.push(mars);
 
   // C) Lush Ocean-Blue Exoplanet with Orbiting Silver Moon to the North-West
   const oceanPivot = new THREE.Group();
-  oceanPivot.position.set(-56, 22, -46);
+  oceanPivot.position.set(-86, 30, -76);
 
   const oceanPlanet = new THREE.Mesh(
-    new THREE.SphereGeometry(11.5, 28, 22),
+    new THREE.SphereGeometry(15.5, 28, 22),
     new THREE.MeshStandardMaterial({
       map: createPlanetTexture('#0284c7', '#e0f2fe', 'rgba(16, 185, 129, 0.45)', maxAniso),
       roughness: 0.52,
@@ -2106,39 +2112,39 @@ export function buildSpaceArena(maxAniso: number): ArenaBuildResult {
   oceanPivot.add(oceanPlanet);
 
   const tinyMoon = new THREE.Mesh(
-    new THREE.SphereGeometry(2.6, 16, 14),
+    new THREE.SphereGeometry(3.4, 16, 14),
     moonRockMat,
   );
-  tinyMoon.position.set(17, 3.5, 4);
+  tinyMoon.position.set(22, 4.5, 5);
   oceanPivot.add(tinyMoon);
   group.add(oceanPivot);
   animatedOrbitals.push(oceanPivot);
 
   // D) Glowing Violet Ice Planet to the South-East
   const icePlanet = new THREE.Mesh(
-    new THREE.SphereGeometry(10.5, 24, 18),
+    new THREE.SphereGeometry(14.5, 24, 18),
     new THREE.MeshStandardMaterial({
       map: createPlanetTexture('#6d28d9', '#38bdf8', 'rgba(196, 181, 253, 0.45)', maxAniso),
       roughness: 0.46,
       metalness: 0.18,
     }),
   );
-  icePlanet.position.set(58, 15, 46);
+  icePlanet.position.set(88, 22, 74);
   group.add(icePlanet);
   animatedOrbitals.push(icePlanet);
 
   // E) Floating Zero-G Asteroid Belt ringing the orbital platform!
   const asteroidGeo = new THREE.DodecahedronGeometry(1.0, 0);
-  for (let i = 0; i < 24; i++) {
-    const a = (i / 24) * Math.PI * 2;
-    const rad = 36 + (i % 4) * 7.5;
+  for (let i = 0; i < 28; i++) {
+    const a = (i / 28) * Math.PI * 2;
+    const rad = 58 + (i % 4) * 9.5;
     const rock = new THREE.Mesh(asteroidGeo, moonRockMat);
     rock.position.set(
       Math.cos(a) * rad,
-      -2 + ((i * 5) % 14),
+      -2 + ((i * 5) % 18),
       Math.sin(a) * rad,
     );
-    const s = 1.2 + (i % 4) * 0.85;
+    const s = 1.4 + (i % 4) * 0.95;
     rock.scale.set(s * 1.15, s * 0.82, s);
     rock.rotation.set(i * 0.7, i * 1.1, i * 0.4);
     group.add(rock);
@@ -2203,7 +2209,7 @@ export function buildSpaceArena(maxAniso: number): ArenaBuildResult {
     edge.add(shield);
 
     // Energy emitter pylons along the rail
-    for (let px = -22; px <= 22; px += 11) {
+    for (let px = -36; px <= 36; px += 12) {
       const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.55, 4.1, 0.65), hullWhiteMat);
       pylon.position.set(px, 2.05, 0);
       pylon.castShadow = true;
@@ -2219,10 +2225,10 @@ export function buildSpaceArena(maxAniso: number): ArenaBuildResult {
 
   // 5. INNER DIAGONAL COVER: 4x Armored Orbital Station Airlock Bunkers
   const moduleSpecs: [number, number, number, string][] = [
-    [9.5, 9.5, Math.PI / 4, 'AIRLOCK 01'],
-    [-9.5, 9.5, -Math.PI / 4, 'ORBIT 02'],
-    [9.5, -9.5, -Math.PI / 4, 'HAB-03'],
-    [-9.5, -9.5, Math.PI / 4, 'DECK-04'],
+    [15.5, 15.5, Math.PI / 4, 'AIRLOCK 01'],
+    [-15.5, 15.5, -Math.PI / 4, 'ORBIT 02'],
+    [15.5, -15.5, -Math.PI / 4, 'HAB-03'],
+    [-15.5, -15.5, Math.PI / 4, 'DECK-04'],
   ];
   for (const [bx, bz, rotY, label] of moduleSpecs) {
     const mod = new THREE.Group();
@@ -2261,8 +2267,8 @@ export function buildSpaceArena(maxAniso: number): ArenaBuildResult {
   // 6. CARDINAL MID-OUTER COVER:
   // North & South: 6-Wheel Lunar Rovers
   for (const [rx, rz, rotY] of [
-    [0, 15.5, Math.PI / 2 + 0.16],
-    [0, -15.5, -Math.PI / 2 + 0.12],
+    [0, 25.5, Math.PI / 2 + 0.16],
+    [0, -25.5, -Math.PI / 2 + 0.12],
   ] as [number, number, number][]) {
     const rover = buildLunarRover(
       hullWhiteMat,
@@ -2279,8 +2285,8 @@ export function buildSpaceArena(maxAniso: number): ArenaBuildResult {
 
   // East & West: Glowing Plasma Reactors + Angled Solar Array Wings
   for (const [sx, sz, rotY] of [
-    [15.5, 0, Math.PI / 2],
-    [-15.5, 0, -Math.PI / 2],
+    [25.5, 0, Math.PI / 2],
+    [-25.5, 0, -Math.PI / 2],
   ] as [number, number, number][]) {
     const reactor = new THREE.Group();
     reactor.position.set(sx, 0, sz);
@@ -2315,10 +2321,10 @@ export function buildSpaceArena(maxAniso: number): ArenaBuildResult {
 
   // 7. OUTER CORNERS: 4x Pressurized Cryo-Fuel Spheres & Moon Boulders
   const cornerSpecs: [number, number][] = [
-    [16.5, 16.5],
-    [-16.5, 16.5],
-    [16.5, -16.5],
-    [-16.5, -16.5],
+    [28.5, 28.5],
+    [-28.5, 28.5],
+    [28.5, -28.5],
+    [-28.5, -28.5],
   ];
   for (const [cx, cz] of cornerSpecs) {
     const cluster = new THREE.Group();
@@ -2344,10 +2350,12 @@ export function buildSpaceArena(maxAniso: number): ArenaBuildResult {
     obstacles.push({x: cx, z: cz, radius: 1.75, height: 2.2, kind: 'depot'});
   }
 
-  // 8. CENTRAL LANDING PAD COVER: 2x Low Gold-Foil Orbital Supply Pods
+  // 8. CENTRAL LANDING PAD COVER: Low Gold-Foil Orbital Supply Pods
   for (const [mx, mz, rot] of [
-    [0, 5.1, 0.12],
-    [0, -5.1, -0.12],
+    [0, 8.8, 0.12],
+    [0, -8.8, -0.12],
+    [11.0, 0, Math.PI / 2 + 0.1],
+    [-11.0, 0, -Math.PI / 2 - 0.1],
   ] as [number, number, number][]) {
     const pod = new THREE.Group();
     pod.position.set(mx, 0, mz);
@@ -2384,42 +2392,46 @@ export function buildSpaceArena(maxAniso: number): ArenaBuildResult {
     lighting: {
       background: 0x050918,
       fogColor: 0x050918,
-      fogDensity: 0.0038,
+      fogDensity: 0.0026,
       exposure: 1.14,
       hemiSky: 0x7dd3fc,
       hemiGround: 0x1e1b4b,
       hemiIntensity: 0.94,
       keyColor: 0xeef6ff,
       keyIntensity: 2.3,
-      keyPos: [26, 30, 18],
+      keyPos: [36, 44, 26],
       rimColor: 0xf59e0b,
       rimIntensity: 0.85,
-      rimPos: [-20, 16, -24],
-      gameoverOrbitRadius: 21,
-      gameoverOrbitY: 11.5,
+      rimPos: [-28, 22, -32],
+      gameoverOrbitRadius: 34,
+      gameoverOrbitY: 16,
     },
   };
 }
 
 function defaultSpawnPoints(): THREE.Vector3[] {
   return [
-    new THREE.Vector3(0, 0, 21),
-    new THREE.Vector3(0, 0, -21),
-    new THREE.Vector3(21, 0, 0),
-    new THREE.Vector3(-21, 0, 0),
-    new THREE.Vector3(19, 0, 10),
-    new THREE.Vector3(-19, 0, -10),
-    new THREE.Vector3(19, 0, -10),
-    new THREE.Vector3(-19, 0, 10),
+    new THREE.Vector3(0, 0, 36),
+    new THREE.Vector3(0, 0, -36),
+    new THREE.Vector3(36, 0, 0),
+    new THREE.Vector3(-36, 0, 0),
+    new THREE.Vector3(33, 0, 18),
+    new THREE.Vector3(-33, 0, -18),
+    new THREE.Vector3(33, 0, -18),
+    new THREE.Vector3(-33, 0, 18),
+    new THREE.Vector3(18, 0, 33),
+    new THREE.Vector3(-18, 0, -33),
   ];
 }
 
 function defaultPickupSpots(): THREE.Vector3[] {
   return [
     new THREE.Vector3(0, 0, 0),
-    new THREE.Vector3(8.5, 0, 0),
-    new THREE.Vector3(-8.5, 0, 0),
-    new THREE.Vector3(0, 0, 10.5),
-    new THREE.Vector3(0, 0, -10.5),
+    new THREE.Vector3(16, 0, 0),
+    new THREE.Vector3(-16, 0, 0),
+    new THREE.Vector3(0, 0, 17),
+    new THREE.Vector3(0, 0, -17),
+    new THREE.Vector3(22, 0, 22),
+    new THREE.Vector3(-22, 0, -22),
   ];
 }

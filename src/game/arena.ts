@@ -6,9 +6,9 @@ import {
   buildSpaceArena,
 } from './arenasExtra';
 
-export const ARENA_RADIUS = 25.5;
-export const ARENA_HALF_W = 24.5;
-export const ARENA_HALF_D = 24.5;
+export const ARENA_RADIUS = 43.0;
+export const ARENA_HALF_W = 42.0;
+export const ARENA_HALF_D = 42.0;
 
 export type SceneId =
   | 'combat'
@@ -886,7 +886,7 @@ export function buildSingleArena(maxAniso: number): ArenaBuildResult {
   });
 
   // 1. Warzone Sky Dome (seamless desert-dusk horizon)
-  const skyGeo = new THREE.SphereGeometry(135, 32, 20);
+  const skyGeo = new THREE.SphereGeometry(225, 32, 20);
   const skyMat = new THREE.MeshBasicMaterial({
     map: createWarzoneSkyTexture(),
     side: THREE.BackSide,
@@ -898,7 +898,7 @@ export function buildSingleArena(maxAniso: number): ArenaBuildResult {
 
   // 2. Vast Outer Arid Terrain (extends smoothly into horizon fog, zero floating void!)
   const outerDirt = new THREE.Mesh(
-    new THREE.PlaneGeometry(240, 240),
+    new THREE.PlaneGeometry(360, 360),
     new THREE.MeshStandardMaterial({
       map: createDesertDirtTexture(maxAniso),
       roughness: 0.95,
@@ -910,7 +910,7 @@ export function buildSingleArena(maxAniso: number): ArenaBuildResult {
   outerDirt.receiveShadow = true;
   group.add(outerDirt);
 
-  // 3. Playable Urban Combat Asphalt & Helipad Plaza (52x52)
+  // 3. Playable Urban Combat Asphalt & Helipad Plaza (87x87)
   const arenaSize = ARENA_HALF_W * 2 + 3;
   const plazaFloor = new THREE.Mesh(
     new THREE.PlaneGeometry(arenaSize, arenaSize),
@@ -925,15 +925,16 @@ export function buildSingleArena(maxAniso: number): ArenaBuildResult {
   plazaFloor.receiveShadow = true;
   group.add(plazaFloor);
 
-  // 4. Military FOB Perimeter Blast Walls (T-Walls + HESCO bastions + razor-wire fence posts)
+  // 4. Military FOB Perimeter Blast Walls (T-Walls + razor-wire fence posts)
   const tWallTex = createConcreteWallTexture(maxAniso);
+  tWallTex.repeat.set(9, 1);
   const tWallMat = new THREE.MeshStandardMaterial({
     map: tWallTex,
     roughness: 0.88,
     metalness: 0.06,
   });
   const wallOffset = ARENA_HALF_W + 1.05;
-  const wallHeight = 3.6;
+  const wallHeight = 3.8;
 
   const perimSides: [number, number, number, number][] = [
     [0, -wallOffset, arenaSize, 0], // North
@@ -946,7 +947,6 @@ export function buildSingleArena(maxAniso: number): ArenaBuildResult {
     sideGroup.position.set(wx, 0, wz);
     sideGroup.rotation.y = rotY;
 
-    // Reinforced precast concrete T-Wall barrier
     const wallMesh = new THREE.Mesh(
       new THREE.BoxGeometry(len, wallHeight, 0.85),
       tWallMat,
@@ -956,8 +956,7 @@ export function buildSingleArena(maxAniso: number): ArenaBuildResult {
     wallMesh.receiveShadow = true;
     sideGroup.add(wallMesh);
 
-    // Steel barbed-wire fence stanchions along top of blast wall
-    for (let px = -22; px <= 22; px += 5.5) {
+    for (let px = -39; px <= 39; px += 6.5) {
       const post = new THREE.Mesh(
         new THREE.BoxGeometry(0.14, 1.35, 0.14),
         darkGunmetalMat,
@@ -966,7 +965,6 @@ export function buildSingleArena(maxAniso: number): ArenaBuildResult {
       sideGroup.add(post);
     }
 
-    // Horizontal razor-wire coil rails
     for (const wy of [wallHeight + 0.45, wallHeight + 0.95]) {
       const wire = new THREE.Mesh(
         new THREE.CylinderGeometry(0.035, 0.035, len - 2, 6),
@@ -1076,25 +1074,23 @@ export function buildSingleArena(maxAniso: number): ArenaBuildResult {
 
   // Ring of urban blocks, bombed-out towers, radar arrays & desert ridges outside the FOB
   const skylineSpecs: [number, number, number, number, number, number][] = [
-    // [x, z, width, height, depth, matIdx]
-    [-26, -42, 16, 22, 12, 0],
-    [-4, -46, 18, 28, 14, 1],
-    [22, -44, 15, 19, 12, 2],
-    [44, -22, 14, 24, 16, 0],
-    [46, 4, 13, 18, 18, 2],
-    [42, 28, 16, 26, 14, 1],
-    [20, 46, 18, 21, 13, 0],
-    [-6, 48, 16, 30, 14, 1],
-    [-28, 44, 15, 18, 12, 2],
-    [-46, 22, 14, 25, 16, 1],
-    [-48, -4, 14, 20, 17, 0],
-    [-44, -28, 15, 27, 14, 2],
-    // Secondary distant skyline towers for deep parallax
-    [-58, -62, 22, 38, 18, 1],
-    [12, -68, 24, 42, 18, 0],
-    [64, -48, 20, 35, 18, 2],
-    [66, 36, 22, 34, 18, 1],
-    [-56, 62, 24, 36, 18, 0],
+    [-38, -64, 20, 26, 14, 0],
+    [-4, -68, 22, 34, 16, 1],
+    [34, -66, 20, 24, 14, 2],
+    [66, -34, 16, 28, 20, 0],
+    [68, 6, 16, 22, 22, 2],
+    [64, 42, 18, 30, 18, 1],
+    [32, 68, 22, 26, 15, 0],
+    [-8, 70, 20, 36, 16, 1],
+    [-42, 66, 18, 22, 14, 2],
+    [-68, 34, 16, 28, 20, 1],
+    [-70, -6, 16, 24, 22, 0],
+    [-66, -42, 18, 32, 18, 2],
+    [-84, -88, 26, 46, 20, 1],
+    [16, -96, 28, 52, 20, 0],
+    [92, -68, 24, 42, 20, 2],
+    [94, 52, 26, 40, 20, 1],
+    [-84, 88, 28, 44, 20, 0],
   ];
 
   for (const [bx, bz, bw, bh, bd, matIdx] of skylineSpecs) {
@@ -1108,7 +1104,6 @@ export function buildSingleArena(maxAniso: number): ArenaBuildResult {
     tower.position.y = bh / 2;
     bldg.add(tower);
 
-    // Rooftop parapet trim + mechanical box / antenna
     const roofRim = new THREE.Mesh(
       new THREE.BoxGeometry(bw + 0.5, 0.9, bd + 0.5),
       concreteMat,
@@ -1126,25 +1121,25 @@ export function buildSingleArena(maxAniso: number): ArenaBuildResult {
     group.add(bldg);
   }
 
-  // Rising distant smoke plumes from outer warzone sectors (subtle cinematic atmosphere)
+  // Rising distant smoke plumes from outer warzone sectors
   const smokeMat = new THREE.MeshBasicMaterial({
     color: 0x2a2927,
     transparent: true,
     opacity: 0.34,
     depthWrite: false,
   });
-  const smokeGeo = new THREE.DodecahedronGeometry(3.2, 1);
+  const smokeGeo = new THREE.DodecahedronGeometry(3.8, 1);
   const smokeOrigins: [number, number][] = [
-    [-34, -36],
-    [38, -32],
-    [36, 38],
+    [-54, -56],
+    [58, -52],
+    [56, 58],
   ];
   smokeOrigins.forEach(([sx, sz], idx) => {
     for (let p = 0; p < 5; p++) {
       const puff = new THREE.Mesh(smokeGeo, smokeMat);
-      const baseY = 5 + p * 4.5;
-      puff.position.set(sx + p * 1.1, baseY, sz - p * 0.6);
-      puff.scale.setScalar(0.85 + p * 0.35);
+      const baseY = 6 + p * 5.2;
+      puff.position.set(sx + p * 1.2, baseY, sz - p * 0.7);
+      puff.scale.setScalar(0.95 + p * 0.38);
       group.add(puff);
       smokePlumes.push({
         mesh: puff,
@@ -1156,12 +1151,11 @@ export function buildSingleArena(maxAniso: number): ArenaBuildResult {
   });
 
   // 6. INNER DIAGONAL COVER: 4x Military ISO Shipping Containers + Sandbag Emplacements
-  // (Classic COD Shipment / Shoot House angled CQB sightlines!)
   const containerSpecs: [number, number, number, string, string, string][] = [
-    [9.5, 9.5, Math.PI / 4, '#47523a', '#eab308', 'TF-141'],
-    [-9.5, 9.5, -Math.PI / 4, '#7d694f', '#dc2626', 'BRAVO-6'],
-    [9.5, -9.5, -Math.PI / 4, '#3c4a57', '#f59e0b', 'ALPHA-2'],
-    [-9.5, -9.5, Math.PI / 4, '#6b3a30', '#e2e8f0', 'OP-04'],
+    [15.5, 15.5, Math.PI / 4, '#47523a', '#eab308', 'TF-141'],
+    [-15.5, 15.5, -Math.PI / 4, '#7d694f', '#dc2626', 'BRAVO-6'],
+    [15.5, -15.5, -Math.PI / 4, '#3c4a57', '#f59e0b', 'ALPHA-2'],
+    [-15.5, -15.5, Math.PI / 4, '#6b3a30', '#e2e8f0', 'OP-04'],
   ];
 
   for (const [cx, cz, rotY, baseCol, stripeCol, code] of containerSpecs) {
@@ -1175,39 +1169,36 @@ export function buildSingleArena(maxAniso: number): ArenaBuildResult {
       metalness: 0.42,
     });
 
-    // Main 20ft-style armored steel shipping container
-    const box = new THREE.Mesh(new THREE.BoxGeometry(4.8, 2.75, 2.15), cMat);
-    box.position.y = 1.375;
+    const box = new THREE.Mesh(new THREE.BoxGeometry(5.6, 3.0, 2.4), cMat);
+    box.position.y = 1.5;
     box.castShadow = true;
     box.receiveShadow = true;
     unit.add(box);
 
-    // Steel corner castings & vertical door lock bars
-    for (const lx of [-2.38, 2.38]) {
-      for (const lz of [-1.05, 1.05]) {
+    for (const lx of [-2.78, 2.78]) {
+      for (const lz of [-1.18, 1.18]) {
         const corner = new THREE.Mesh(
-          new THREE.BoxGeometry(0.18, 2.8, 0.18),
+          new THREE.BoxGeometry(0.18, 3.05, 0.18),
           darkGunmetalMat,
         );
-        corner.position.set(lx, 1.4, lz);
+        corner.position.set(lx, 1.52, lz);
         unit.add(corner);
       }
     }
 
-    // Tactical sandbag firing shelf nestled on the front flank
     const bags = buildSandbagWall(5, 3, sandbagMat);
-    bags.position.set(0, 0, 1.38);
+    bags.position.set(0, 0, 1.55);
     unit.add(bags);
 
     group.add(unit);
-    obstacles.push({x: cx, z: cz, radius: 2.5, height: 2.85, kind: 'container'});
+    obstacles.push({x: cx, z: cz, radius: 2.9, height: 3.1, kind: 'container'});
   }
 
   // 7. CARDINAL MID-OUTER COVER:
   // 2x Armored Tactical Humvees (North & South) + 2x Concrete Jersey Barrier Checkpoints (East & West)
   const humveeCoords: [number, number, number][] = [
-    [0, 15.5, Math.PI / 2 + 0.18],
-    [0, -15.5, -Math.PI / 2 + 0.15],
+    [0, 25.5, Math.PI / 2 + 0.18],
+    [0, -25.5, -Math.PI / 2 + 0.15],
   ];
   for (const [vx, vz, rotY] of humveeCoords) {
     const humvee = buildArmoredHumvee(
@@ -1218,40 +1209,39 @@ export function buildSingleArena(maxAniso: number): ArenaBuildResult {
     );
     humvee.position.set(vx, 0, vz);
     humvee.rotation.y = rotY;
+    humvee.scale.setScalar(1.12);
     group.add(humvee);
-    obstacles.push({x: vx, z: vz, radius: 2.15, height: 2.35, kind: 'vehicle'});
+    obstacles.push({x: vx, z: vz, radius: 2.45, height: 2.65, kind: 'vehicle'});
   }
 
   const checkpointCoords: [number, number, number][] = [
-    [15.5, 0, Math.PI / 2],
-    [-15.5, 0, -Math.PI / 2],
+    [25.5, 0, Math.PI / 2],
+    [-25.5, 0, -Math.PI / 2],
   ];
   for (const [bx, bz, rotY] of checkpointCoords) {
     const cp = new THREE.Group();
     cp.position.set(bx, 0, bz);
     cp.rotation.y = rotY;
 
-    // Pair of heavy concrete Jersey barriers
-    const jb1 = buildJerseyBarrier(2.6, concreteMat, hazardAmberMat);
-    jb1.position.set(-1.35, 0, 0);
+    const jb1 = buildJerseyBarrier(3.0, concreteMat, hazardAmberMat);
+    jb1.position.set(-1.55, 0, 0);
     cp.add(jb1);
 
-    const jb2 = buildJerseyBarrier(2.6, concreteMat, hazardAmberMat);
-    jb2.position.set(1.35, 0, 0.2);
+    const jb2 = buildJerseyBarrier(3.0, concreteMat, hazardAmberMat);
+    jb2.position.set(1.55, 0, 0.22);
     jb2.rotation.y = -0.18;
     cp.add(jb2);
 
-    // Stacked sandbags behind barrier + Czech hedgehog anti-tank obstacle
-    const bags = buildSandbagWall(4, 4, sandbagMat);
-    bags.position.set(0, 0, -0.75);
+    const bags = buildSandbagWall(5, 4, sandbagMat);
+    bags.position.set(0, 0, -0.85);
     cp.add(bags);
 
     const hedgehog = buildCzechHedgehog(rustedIronMat);
-    hedgehog.position.set(-2.3, 0, 0.85);
+    hedgehog.position.set(-2.6, 0, 0.95);
     cp.add(hedgehog);
 
     group.add(cp);
-    obstacles.push({x: bx, z: bz, radius: 2.0, height: 1.55, kind: 'barrier'});
+    obstacles.push({x: bx, z: bz, radius: 2.35, height: 1.65, kind: 'barrier'});
   }
 
   // 8. OUTER CORNER COVER: 4x Military Field Munitions & Fuel Depots
@@ -1266,10 +1256,10 @@ export function buildSingleArena(maxAniso: number): ArenaBuildResult {
     metalness: 0.56,
   });
   const depotCoords: [number, number, number][] = [
-    [16.5, 16.5, -Math.PI / 4],
-    [-16.5, 16.5, Math.PI / 4],
-    [16.5, -16.5, (-3 * Math.PI) / 4],
-    [-16.5, -16.5, (3 * Math.PI) / 4],
+    [28.5, 28.5, -Math.PI / 4],
+    [-28.5, 28.5, Math.PI / 4],
+    [28.5, -28.5, (-3 * Math.PI) / 4],
+    [-28.5, -28.5, (3 * Math.PI) / 4],
   ];
 
   depotCoords.forEach(([dx, dz, rotY]) => {
@@ -1277,31 +1267,29 @@ export function buildSingleArena(maxAniso: number): ArenaBuildResult {
     depot.position.set(dx, 0, dz);
     depot.rotation.y = rotY;
 
-    // Armored NATO ordnance crate
-    const crate = new THREE.Mesh(new THREE.BoxGeometry(1.65, 1.25, 1.25), ammoCrateMat);
-    crate.position.set(-0.55, 0.625, 0.2);
+    const crate = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.4, 1.4), ammoCrateMat);
+    crate.position.set(-0.65, 0.7, 0.2);
     crate.castShadow = true;
     crate.receiveShadow = true;
     depot.add(crate);
 
-    // Pair of military fuel drums (olive & hazard red)
     const drumPositions: [number, number, boolean][] = [
-      [0.72, 0.35, true],
-      [0.25, -0.78, false],
+      [0.82, 0.35, true],
+      [0.3, -0.88, false],
     ];
     for (const [fx, fz, isRed] of drumPositions) {
       const drum = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.48, 0.48, 1.48, 14),
+        new THREE.CylinderGeometry(0.54, 0.54, 1.65, 14),
         isRed ? hazardDrumMat : oliveDrabMat,
       );
-      drum.position.set(fx, 0.74, fz);
+      drum.position.set(fx, 0.825, fz);
       drum.castShadow = true;
       drum.receiveShadow = true;
       depot.add(drum);
 
-      for (const ry of [0.42, 1.06]) {
+      for (const ry of [0.46, 1.18]) {
         const rib = new THREE.Mesh(
-          new THREE.TorusGeometry(0.49, 0.035, 6, 14),
+          new THREE.TorusGeometry(0.55, 0.038, 6, 14),
           darkGunmetalMat,
         );
         rib.rotation.x = Math.PI / 2;
@@ -1310,66 +1298,68 @@ export function buildSingleArena(maxAniso: number): ArenaBuildResult {
       }
     }
 
-    // Low protective sandbag wrap
     const bags = buildSandbagWall(4, 2, sandbagMat);
-    bags.position.set(0, 0, 1.1);
+    bags.position.set(0, 0, 1.25);
     depot.add(bags);
 
     group.add(depot);
-    obstacles.push({x: dx, z: dz, radius: 1.75, height: 1.65, kind: 'depot'});
+    obstacles.push({x: dx, z: dz, radius: 2.05, height: 1.8, kind: 'depot'});
   });
 
   // 9. CENTRAL HELIPAD COMBAT COVER: 2x Low Tactical Concrete Barrier & Ammo Stacks
-  // (Allows fast COD mid-lane peeking & cross-plaza firefights!)
   const midCoverSpecs: [number, number, number][] = [
-    [0, 5.2, 0.1],
-    [0, -5.2, -0.1],
+    [0, 8.8, 0.1],
+    [0, -8.8, -0.1],
   ];
   for (const [mx, mz, rot] of midCoverSpecs) {
     const stack = new THREE.Group();
     stack.position.set(mx, 0, mz);
     stack.rotation.y = rot;
 
-    const jb = buildJerseyBarrier(2.8, concreteMat, hazardAmberMat);
+    const jb = buildJerseyBarrier(3.4, concreteMat, hazardAmberMat);
     stack.add(jb);
 
     const supplyBox = new THREE.Mesh(
-      new THREE.BoxGeometry(1.15, 0.95, 0.95),
+      new THREE.BoxGeometry(1.3, 1.05, 1.05),
       ammoCrateMat,
     );
-    supplyBox.position.set(0.45, 0.475, -0.78);
+    supplyBox.position.set(0.52, 0.525, -0.85);
     supplyBox.rotation.y = 0.25;
     supplyBox.castShadow = true;
     supplyBox.receiveShadow = true;
     stack.add(supplyBox);
 
     group.add(stack);
-    obstacles.push({x: mx, z: mz, radius: 1.5, height: 1.25, kind: 'crate'});
+    obstacles.push({x: mx, z: mz, radius: 1.8, height: 1.35, kind: 'crate'});
   }
 
   // 10. Overhead Orbiting Combat Gunship Helicopter
   const gunship = buildGunshipHelicopter();
   group.add(gunship.root);
 
-  // Spawn points safely along clear tactical combat lanes
+  // Wide-spaced spawn points across the 84x84 combat zone
   const spawnPoints: THREE.Vector3[] = [
-    new THREE.Vector3(0, 0, 21),
-    new THREE.Vector3(0, 0, -21),
-    new THREE.Vector3(21, 0, 0),
-    new THREE.Vector3(-21, 0, 0),
-    new THREE.Vector3(19, 0, 10),
-    new THREE.Vector3(-19, 0, -10),
-    new THREE.Vector3(19, 0, -10),
-    new THREE.Vector3(-19, 0, 10),
+    new THREE.Vector3(0, 0, 36),
+    new THREE.Vector3(0, 0, -36),
+    new THREE.Vector3(36, 0, 0),
+    new THREE.Vector3(-36, 0, 0),
+    new THREE.Vector3(33, 0, 16),
+    new THREE.Vector3(-33, 0, -16),
+    new THREE.Vector3(33, 0, -16),
+    new THREE.Vector3(-33, 0, 16),
+    new THREE.Vector3(16, 0, 33),
+    new THREE.Vector3(-16, 0, -33),
   ];
 
   // Combat med-kit pickup locations
   const pickupSpots: THREE.Vector3[] = [
     new THREE.Vector3(0, 0, 0),
-    new THREE.Vector3(8.5, 0, 0),
-    new THREE.Vector3(-8.5, 0, 0),
-    new THREE.Vector3(0, 0, 10.5),
-    new THREE.Vector3(0, 0, -10.5),
+    new THREE.Vector3(15, 0, 0),
+    new THREE.Vector3(-15, 0, 0),
+    new THREE.Vector3(0, 0, 17),
+    new THREE.Vector3(0, 0, -17),
+    new THREE.Vector3(24, 0, 24),
+    new THREE.Vector3(-24, 0, -24),
   ];
 
   return {
@@ -1384,19 +1374,19 @@ export function buildSingleArena(maxAniso: number): ArenaBuildResult {
     lighting: {
       background: 0x9b8a77,
       fogColor: 0x9b8a77,
-      fogDensity: 0.0088,
+      fogDensity: 0.0056,
       exposure: 1.08,
       hemiSky: 0xa3bdd6,
       hemiGround: 0x5c4c3a,
       hemiIntensity: 0.96,
       keyColor: 0xffdfba,
       keyIntensity: 2.25,
-      keyPos: [24, 32, 18],
+      keyPos: [36, 46, 26],
       rimColor: 0x8bb0cf,
       rimIntensity: 0.72,
-      rimPos: [-22, 18, -20],
-      gameoverOrbitRadius: 21,
-      gameoverOrbitY: 11.5,
+      rimPos: [-32, 26, -28],
+      gameoverOrbitRadius: 34,
+      gameoverOrbitY: 16,
     },
   };
 }
