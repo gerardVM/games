@@ -42,7 +42,6 @@ export interface CharacterSpec {
   name: string;
   species: string;
   title: string;
-  greeting: string;
   accentHex: string;
   secondaryHex: string;
   maxHp: number;
@@ -66,7 +65,6 @@ export const CHARACTERS: CharacterSpec[] = [
     name: 'Julius',
     species: 'Scorpion',
     title: 'Venom Tail Striker',
-    greeting: 'Hagas lo que hagas, quitate las bragas',
     accentHex: '#ea580c',
     secondaryHex: '#84cc16',
     maxHp: 105,
@@ -88,7 +86,6 @@ export const CHARACTERS: CharacterSpec[] = [
     name: 'Adri',
     species: 'Vila Camel',
     title: 'Pride of Vila Village',
-    greeting: 'Soy el camello de Vila!',
     accentHex: '#d97706',
     secondaryHex: '#38bdf8',
     maxHp: 125,
@@ -110,7 +107,6 @@ export const CHARACTERS: CharacterSpec[] = [
     name: 'Geri',
     species: 'Magic Mushroom',
     title: 'Mystic Spore Sorcerer',
-    greeting: 'Viva Milei, el orden y la ley',
     accentHex: '#9333ea',
     secondaryHex: '#22d3ee',
     maxHp: 115,
@@ -132,7 +128,6 @@ export const CHARACTERS: CharacterSpec[] = [
     name: 'Rossy',
     species: 'Police Pig',
     title: 'Precinct Patrol Officer',
-    greeting: 'Aturis malfactor!',
     accentHex: '#2563eb',
     secondaryHex: '#f472b6',
     maxHp: 120,
@@ -154,7 +149,6 @@ export const CHARACTERS: CharacterSpec[] = [
     name: 'Pak',
     species: 'Canadian Giraffe',
     title: 'Maple Sweater Marksman',
-    greeting: "Je m'apelle miki es yo me llamo paco",
     accentHex: '#b91c1c',
     secondaryHex: '#facc15',
     maxHp: 110,
@@ -173,10 +167,9 @@ export const CHARACTERS: CharacterSpec[] = [
   },
   {
     id: 'bicho',
-    name: 'Javi',
+    name: 'javigf',
     species: 'Bicho Bola',
     title: 'Armored Ricochet Roller',
-    greeting: 'Yo tengo 3 picinas',
     accentHex: '#4f46e5',
     secondaryHex: '#38bdf8',
     maxHp: 115,
@@ -198,7 +191,6 @@ export const CHARACTERS: CharacterSpec[] = [
     name: 'Miki',
     species: 'Rhino',
     title: 'Headbutt Horn Juggernaut',
-    greeting: 'Este juego también me lo desgravo',
     accentHex: '#64748b',
     secondaryHex: '#f59e0b',
     maxHp: 155,
@@ -220,7 +212,6 @@ export const CHARACTERS: CharacterSpec[] = [
     name: 'Albert',
     species: 'US Bald Eagle',
     title: 'Stars & Stripes Swooper',
-    greeting: 'Mi cuarto hijo se parecerá a mi!',
     accentHex: '#1d4ed8',
     secondaryHex: '#ef4444',
     maxHp: 105,
@@ -239,10 +230,9 @@ export const CHARACTERS: CharacterSpec[] = [
   },
   {
     id: 'more',
-    name: 'More',
+    name: 'morenox69',
     species: 'Meerkat (Suricato)',
     title: 'Desert Pebble Sprinter',
-    greeting: 'Eyes on the lookout!',
     accentHex: '#b45309',
     secondaryHex: '#fbbf24',
     maxHp: 95,
@@ -264,7 +254,6 @@ export const CHARACTERS: CharacterSpec[] = [
     name: 'Serch',
     species: 'Racket Chicken (Gallina)',
     title: 'Court Smash Champion',
-    greeting: 'Si quieres mi padre le mete el audio',
     accentHex: '#16a34a',
     secondaryHex: '#facc15',
     maxHp: 105,
@@ -286,7 +275,6 @@ export const CHARACTERS: CharacterSpec[] = [
     name: 'Kik',
     species: 'Pufferfish (Pez Globo)',
     title: 'Spiky Balloon Bomber',
-    greeting: 'Cuidado! Soy Fat-kik!',
     accentHex: '#eab308',
     secondaryHex: '#fb7185',
     maxHp: 125,

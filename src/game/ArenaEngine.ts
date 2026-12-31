@@ -49,12 +49,48 @@ export interface FighterScoreRow {
   isPlayer: boolean;
 }
 
+export interface MinimapObstacle {
+  x: number;
+  z: number;
+  radius: number;
+  kind: ArenaObstacle['kind'];
+}
+
+export interface MinimapFighter {
+  id: string;
+  x: number;
+  z: number;
+  y: number;
+  yaw: number;
+  isPlayer: boolean;
+  alive: boolean;
+  flying: boolean;
+}
+
+export interface MinimapPoint {
+  x: number;
+  z: number;
+  active: boolean;
+}
+
+export interface MinimapSnapshot {
+  arenaHalfW: number;
+  arenaHalfD: number;
+  obstacles: MinimapObstacle[];
+  fighters: MinimapFighter[];
+  pickups: MinimapPoint[];
+  tntBoxes: MinimapPoint[];
+}
+
 export interface HudSnapshot {
   mode: GameMode;
   playerHp: number;
   playerMaxHp: number;
   specialReadyRatio: number; // 0..1
   specialCooldownRemaining: number;
+  jetpackGas: number;
+  jetpackMaxGas: number;
+  jetpackActive: boolean;
   kills: number;
   deaths: number;
   streak: number;
@@ -68,8 +104,10 @@ export interface HudSnapshot {
   lockedTargetName: string | null;
   lockedTargetHp: number;
   lockedTargetMaxHp: number;
+  lockedTargetIsTnt: boolean;
   autoFiring: boolean;
   playerRespawning: boolean;
+  minimap: MinimapSnapshot;
 }
 
 interface FighterEntity {
@@ -77,14 +115,20 @@ interface FighterEntity {
   spec: CharacterSpec;
   isPlayer: boolean;
   rig: AnimalRig;
+  jetpackFlame: THREE.Group;
   labelSprite: THREE.Sprite;
   hpBarFill: THREE.Mesh;
   pos: THREE.Vector3;
   vel: THREE.Vector3;
+  velY: number;
   knockVel: THREE.Vector3;
   yaw: number;
   hp: number;
   maxHp: number;
+  jetpackGas: number;
+  jetpackActive: boolean;
+  jetpackLockout: number;
+  jetpackParticleAccum: number;
   fireCooldown: number;
   specialCooldown: number;
   attackAnim: number;
@@ -105,6 +149,8 @@ interface FighterEntity {
   aiStrafeTimer: number;
   aiTargetId: string | null;
   aiRetargetTimer: number;
+  aiJetpackTimer: number;
+  aiJetpackCooldown: number;
 }
 
 interface ProjectileEntity {
@@ -151,8 +197,50 @@ interface PickupEntity {
   respawnTimer: number;
 }
 
+interface TntBoxEntity {
+  id: string;
+  mesh: THREE.Group;
+  beacon: THREE.Mesh;
+  hpBarFill: THREE.Mesh;
+  pos: THREE.Vector3;
+  hp: number;
+  maxHp: number;
+  active: boolean;
+  respawnTimer: number;
+  hitFlash: number;
+}
+
+interface ExplosionVfx {
+  sphere: THREE.Mesh;
+  ring: THREE.Mesh;
+  life: number;
+  maxLife: number;
+  maxRadius: number;
+}
+
+type CrosshairLockTarget =
+  | {kind: 'fighter'; fighter: FighterEntity}
+  | {kind: 'tnt'; tnt: TntBoxEntity};
+
 const MATCH_DURATION = 90;
 const BOT_COUNT = 6;
+export const PLAYER_HP_MULTIPLIER = 2.5;
+export const JETPACK_MAX_GAS = 5.0; // 5 seconds full burn
+export const JETPACK_RECHARGE_SECONDS = 30.0; // 30 seconds full recovery
+const JETPACK_RECHARGE_RATE = JETPACK_MAX_GAS / JETPACK_RECHARGE_SECONDS;
+const TNT_MAX_HP = 28;
+const TNT_BLAST_RADIUS = 10.5;
+const TNT_RESPAWN_SECONDS = 18;
+const TNT_SPAWN_COORDS: [number, number][] = [
+  [8.5, 8.5],
+  [-8.5, 8.5],
+  [8.5, -8.5],
+  [-8.5, -8.5],
+  [21, 9],
+  [-21, -9],
+  [21, -9],
+  [-21, 9],
+];
 
 // Reusable scratch vectors (zero per-frame GC churn!)
 const _v1 = new THREE.Vector3();
@@ -207,6 +295,117 @@ function createNameLabelSprite(
   return sprite;
 }
 
+function createTntCrateTexture(maxAniso: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  // Vivid explosive crimson wood planks
+  ctx.fillStyle = '#b91c1c';
+  ctx.fillRect(0, 0, 256, 256);
+
+  ctx.fillStyle = '#991b1b';
+  for (let y = 0; y < 256; y += 52) {
+    ctx.fillRect(0, y, 256, 6);
+  }
+
+  // Dark wooden reinforcing frame
+  ctx.strokeStyle = '#450a0a';
+  ctx.lineWidth = 22;
+  ctx.strokeRect(11, 11, 234, 234);
+
+  // Bright yellow/black hazard top & bottom bands
+  for (const bandY of [24, 208]) {
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(22, bandY, 212, 24);
+    ctx.fillStyle = '#18181b';
+    for (let x = 22; x < 234; x += 28) {
+      ctx.fillRect(x, bandY, 12, 24);
+    }
+  }
+
+  // White label plate with bold TNT stencil
+  ctx.fillStyle = '#fef2f2';
+  ctx.fillRect(28, 76, 200, 104);
+  ctx.strokeStyle = '#18181b';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(28, 76, 200, 104);
+
+  ctx.fillStyle = '#dc2626';
+  ctx.font = '900 76px "Bricolage Grotesque", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('TNT', 128, 130);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAniso;
+  return tex;
+}
+
+function attachJetpackToRig(rig: AnimalRig): THREE.Group {
+  const pack = new THREE.Group();
+  pack.position.set(0, 0.16, -0.44);
+
+  const tankMat = new THREE.MeshStandardMaterial({
+    color: 0x94a3b8,
+    roughness: 0.28,
+    metalness: 0.78,
+  });
+  const harnessMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    roughness: 0.55,
+    metalness: 0.5,
+  });
+  const nozzleMat = new THREE.MeshStandardMaterial({
+    color: 0x334155,
+    roughness: 0.35,
+    metalness: 0.85,
+  });
+
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.42, 0.18), harnessMat);
+  pack.add(bridge);
+
+  const flameGroup = new THREE.Group();
+  const outerFlameMat = new THREE.MeshBasicMaterial({
+    color: 0xf97316,
+    transparent: true,
+    opacity: 0.88,
+  });
+  const innerFlameMat = new THREE.MeshBasicMaterial({
+    color: 0xfef08a,
+    transparent: true,
+    opacity: 0.95,
+  });
+
+  for (const sx of [-0.19, 0.19]) {
+    const tank = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.36, 6, 10), tankMat);
+    tank.position.set(sx, 0.04, -0.08);
+    tank.castShadow = true;
+    pack.add(tank);
+
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, 0.16, 10), nozzleMat);
+    nozzle.position.set(sx, -0.26, -0.08);
+    pack.add(nozzle);
+
+    const outerFlame = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.62, 8), outerFlameMat);
+    outerFlame.rotation.x = Math.PI;
+    outerFlame.position.set(sx, -0.62, -0.08);
+    flameGroup.add(outerFlame);
+
+    const innerFlame = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.38, 8), innerFlameMat);
+    innerFlame.rotation.x = Math.PI;
+    innerFlame.position.set(sx, -0.5, -0.08);
+    flameGroup.add(innerFlame);
+  }
+
+  flameGroup.visible = false;
+  pack.add(flameGroup);
+  rig.body.add(pack);
+  return flameGroup;
+}
+
 export class ArenaEngine {
   private container: HTMLElement;
   private renderer: THREE.WebGLRenderer;
@@ -231,6 +430,9 @@ export class ArenaEngine {
   private sporeClouds: SporeCloudEntity[] = [];
   private particles: ParticleEntity[] = [];
   private pickups: PickupEntity[] = [];
+  private tntBoxes: TntBoxEntity[] = [];
+  private explosions: ExplosionVfx[] = [];
+  private tntTexture: THREE.CanvasTexture | null = null;
 
   private mode: GameMode = 'select';
   private paused = false;
@@ -244,6 +446,7 @@ export class ArenaEngine {
   private keys = new Set<string>();
   private joystickMove = {x: 0, z: 0};
   private aimStick = {x: 0, y: 0};
+  private virtualJetpackHeld = false;
   private aimYawVel = 0;
   private aimPitchVel = 0;
   private pointerLookId: number | null = null;
@@ -256,6 +459,7 @@ export class ArenaEngine {
   private lockedTargetName: string | null = null;
   private lockedTargetHp = 0;
   private lockedTargetMaxHp = 100;
+  private lockedTargetIsTnt = false;
   private autoFiring = false;
 
   // Match telemetry
@@ -288,7 +492,7 @@ export class ArenaEngine {
 
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || window.innerHeight;
-    this.camera = new THREE.PerspectiveCamera(48, w / h, 0.08, 340);
+    this.camera = new THREE.PerspectiveCamera(48, w / h, 0.08, 460);
     this.camera.position.set(0, 4.2, 8.2);
     this.scene.add(this.camera);
 
@@ -317,15 +521,15 @@ export class ArenaEngine {
     this.scene.add(this.hemiLight);
 
     this.keyLight = new THREE.DirectionalLight(0xffdfba, 2.25);
-    this.keyLight.position.set(24, 32, 18);
+    this.keyLight.position.set(36, 48, 28);
     this.keyLight.castShadow = !this.isSoftwareGl;
     this.keyLight.shadow.mapSize.set(2048, 2048);
-    this.keyLight.shadow.camera.left = -30;
-    this.keyLight.shadow.camera.right = 30;
-    this.keyLight.shadow.camera.top = 30;
-    this.keyLight.shadow.camera.bottom = -30;
+    this.keyLight.shadow.camera.left = -52;
+    this.keyLight.shadow.camera.right = 52;
+    this.keyLight.shadow.camera.top = 52;
+    this.keyLight.shadow.camera.bottom = -52;
     this.keyLight.shadow.camera.near = 2;
-    this.keyLight.shadow.camera.far = 85;
+    this.keyLight.shadow.camera.far = 130;
     this.keyLight.shadow.bias = -0.0005;
     this.keyLight.shadow.normalBias = 0.02;
     this.scene.add(this.keyLight);
@@ -393,6 +597,87 @@ export class ArenaEngine {
       pos: spot.clone(),
       active: false,
       respawnTimer: 0,
+    };
+  }
+
+  private createTntBox(id: string, x: number, z: number): TntBoxEntity {
+    if (!this.tntTexture) {
+      this.tntTexture = createTntCrateTexture(
+        this.renderer.capabilities.getMaxAnisotropy(),
+      );
+    }
+
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+
+    const crateMat = new THREE.MeshStandardMaterial({
+      map: this.tntTexture,
+      roughness: 0.68,
+      metalness: 0.08,
+    });
+    const crate = new THREE.Mesh(new THREE.BoxGeometry(1.42, 1.42, 1.42), crateMat);
+    crate.position.y = 0.71;
+    crate.castShadow = true;
+    crate.receiveShadow = true;
+    g.add(crate);
+
+    // Top detonator cap + pulsing danger beacon
+    const cap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.24, 0.3, 0.16, 12),
+      new THREE.MeshStandardMaterial({color: 0x18181b, roughness: 0.4, metalness: 0.6}),
+    );
+    cap.position.y = 1.48;
+    g.add(cap);
+
+    const beacon = new THREE.Mesh(
+      new THREE.SphereGeometry(0.16, 10, 10),
+      new THREE.MeshStandardMaterial({
+        color: 0xef4444,
+        emissive: 0xff3b30,
+        emissiveIntensity: 1.5,
+        roughness: 0.15,
+      }),
+    );
+    beacon.position.y = 1.66;
+    g.add(beacon);
+
+    // Compact 3D HP bar above TNT box
+    const hpBg = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.2, 0.13),
+      new THREE.MeshBasicMaterial({
+        color: 0x0f172a,
+        transparent: true,
+        opacity: 0.8,
+        side: THREE.DoubleSide,
+      }),
+    );
+    hpBg.position.set(0, 2.02, 0);
+    g.add(hpBg);
+
+    const hpBarFill = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.12, 0.08),
+      new THREE.MeshBasicMaterial({
+        color: 0xf97316,
+        side: THREE.DoubleSide,
+      }),
+    );
+    hpBarFill.position.set(0, 0, 0.01);
+    hpBg.add(hpBarFill);
+
+    g.visible = false;
+    this.scene.add(g);
+
+    return {
+      id,
+      mesh: g,
+      beacon,
+      hpBarFill,
+      pos: new THREE.Vector3(x, 0, z),
+      hp: TNT_MAX_HP,
+      maxHp: TNT_MAX_HP,
+      active: false,
+      respawnTimer: 0,
+      hitFlash: 0,
     };
   }
 
@@ -465,17 +750,23 @@ export class ArenaEngine {
     this.rimLight.position.set(L.rimPos[0], L.rimPos[1], L.rimPos[2]);
 
     // Sync health pickup positions on first load or scene swap
-    if (this.pickups.length === 0) {
-      for (const spot of built.pickupSpots) {
-        this.pickups.push(this.createHealthPickup(spot));
+    while (this.pickups.length < built.pickupSpots.length) {
+      this.pickups.push(
+        this.createHealthPickup(built.pickupSpots[this.pickups.length]),
+      );
+    }
+    built.pickupSpots.forEach((spot, idx) => {
+      const p = this.pickups[idx];
+      if (p) {
+        p.pos.copy(spot);
+        p.mesh.position.set(spot.x, 0.75, spot.z);
       }
-    } else {
-      built.pickupSpots.forEach((spot, idx) => {
-        const p = this.pickups[idx];
-        if (p) {
-          p.pos.copy(spot);
-          p.mesh.position.set(spot.x, 0.75, spot.z);
-        }
+    });
+
+    // Initialize tactical TNT explosive boxes once
+    if (this.tntBoxes.length === 0) {
+      TNT_SPAWN_COORDS.forEach(([tx, tz], idx) => {
+        this.tntBoxes.push(this.createTntBox(`tnt_${idx}`, tx, tz));
       });
     }
   }
@@ -509,7 +800,9 @@ export class ArenaEngine {
     this.aimYawVel = 0;
     this.aimPitchVel = 0;
     this.lockedTargetName = null;
+    this.lockedTargetIsTnt = false;
     this.autoFiring = false;
+    this.virtualJetpackHeld = false;
     this.joystickMove.x = 0;
     this.joystickMove.z = 0;
     this.aimStick.x = 0;
@@ -521,9 +814,19 @@ export class ArenaEngine {
 
     // Activate arena health pickups
     this.pickups.forEach((p, idx) => {
-      p.active = idx > 0; // outer 4 start active, center spawns after 6s
+      p.active = idx > 0;
       p.mesh.visible = p.active;
       p.respawnTimer = idx === 0 ? 6 : 0;
+    });
+
+    // Activate tactical TNT explosive boxes across the arena
+    this.tntBoxes.forEach((t) => {
+      t.active = true;
+      t.hp = t.maxHp;
+      t.respawnTimer = 0;
+      t.hitFlash = 0;
+      t.mesh.visible = true;
+      t.mesh.position.copy(t.pos);
     });
 
     // Spawn Player (body mesh hidden in 1st-person POV; foreground weapon viewmodel attached to camera)
@@ -559,12 +862,18 @@ export class ArenaEngine {
     this.mode = 'select';
     this.paused = false;
     this.lockedTargetName = null;
+    this.lockedTargetIsTnt = false;
     this.autoFiring = false;
+    this.virtualJetpackHeld = false;
     this.camera.fov = 48;
     this.camera.updateProjectionMatrix();
     this.pickups.forEach((p) => {
       p.active = false;
       p.mesh.visible = false;
+    });
+    this.tntBoxes.forEach((t) => {
+      t.active = false;
+      t.mesh.visible = false;
     });
     this.setSelectedCharacter(this.selectedCharacter);
     this.emitHud();
@@ -575,6 +884,7 @@ export class ArenaEngine {
     if (paused) {
       this.keys.clear();
       this.pointerLookId = null;
+      this.virtualJetpackHeld = false;
       this.joystickMove.x = 0;
       this.joystickMove.z = 0;
       this.aimStick.x = 0;
@@ -593,6 +903,9 @@ export class ArenaEngine {
     const rig = buildAnimalModel(spec.id);
     rig.root.position.copy(spawnPos);
     this.scene.add(rig.root);
+
+    // Mount sleek twin-thruster jetpack on the back of every fighter
+    const jetpackFlame = attachJetpackToRig(rig);
 
     // Floating name sprite + compact 3D HP bar above character
     const labelSprite = createNameLabelSprite(spec.name, spec.accentHex, isPlayer);
@@ -621,19 +934,30 @@ export class ArenaEngine {
     hpBarFill.position.set(0, 0, 0.01);
     hpBg.add(hpBarFill);
 
+    // Longer player life (2.5x base HP) so human players stay in action longer!
+    const computedMaxHp = isPlayer
+      ? Math.round(spec.maxHp * PLAYER_HP_MULTIPLIER)
+      : spec.maxHp;
+
     return {
       id,
       spec,
       isPlayer,
       rig,
+      jetpackFlame,
       labelSprite,
       hpBarFill,
       pos: spawnPos.clone(),
       vel: new THREE.Vector3(),
+      velY: 0,
       knockVel: new THREE.Vector3(),
       yaw: Math.atan2(-spawnPos.x, -spawnPos.z),
-      hp: spec.maxHp,
-      maxHp: spec.maxHp,
+      hp: computedMaxHp,
+      maxHp: computedMaxHp,
+      jetpackGas: JETPACK_MAX_GAS,
+      jetpackActive: false,
+      jetpackLockout: 0,
+      jetpackParticleAccum: 0,
       fireCooldown: 0.4 + Math.random() * 0.4,
       specialCooldown: 2.0 + Math.random() * 2.0,
       attackAnim: 0,
@@ -653,6 +977,8 @@ export class ArenaEngine {
       aiStrafeTimer: 1.5,
       aiTargetId: null,
       aiRetargetTimer: 0.5,
+      aiJetpackTimer: 0,
+      aiJetpackCooldown: 4 + Math.random() * 6,
     };
   }
 
@@ -668,6 +994,12 @@ export class ArenaEngine {
 
     for (const pt of this.particles) this.scene.remove(pt.mesh);
     this.particles = [];
+
+    for (const ex of this.explosions) {
+      this.scene.remove(ex.sphere);
+      this.scene.remove(ex.ring);
+    }
+    this.explosions = [];
   }
 
   private bindEvents() {
@@ -708,7 +1040,10 @@ export class ArenaEngine {
     this.keys.add(code);
 
     if (this.mode === 'playing') {
-      if (code === 'KeyE' || code === 'ShiftLeft' || code === 'ShiftRight') {
+      if (code === 'Space') {
+        e.preventDefault();
+      }
+      if (code === 'KeyE') {
         const player = this.fighters.find((f) => f.isPlayer);
         if (player && player.respawnTimer <= 0) {
           this.tryTriggerSpecial(player);
@@ -724,6 +1059,7 @@ export class ArenaEngine {
   private handleBlur = () => {
     this.keys.clear();
     this.pointerLookId = null;
+    this.virtualJetpackHeld = false;
     this.joystickMove.x = 0;
     this.joystickMove.z = 0;
     this.aimStick.x = 0;
@@ -742,6 +1078,10 @@ export class ArenaEngine {
     this.aimStick.y = THREE.MathUtils.clamp(y, -1, 1);
   }
 
+  public setJetpackHeld(held: boolean) {
+    this.virtualJetpackHeld = held;
+  }
+
   public triggerVirtualSpecial() {
     if (this.mode !== 'playing') return;
     const player = this.fighters.find((f) => f.isPlayer);
@@ -752,8 +1092,10 @@ export class ArenaEngine {
 
   private hasClearLineOfSight(
     ax: number,
+    ay: number,
     az: number,
     bx: number,
+    by: number,
     bz: number,
   ): boolean {
     const segX = bx - ax;
@@ -767,6 +1109,8 @@ export class ArenaEngine {
         0,
         Math.min(1, ((ob.x - ax) * segX + (ob.z - az) * segZ) / segLenSq),
       );
+      const rayY = ay + (by - ay) * t;
+      if (rayY > ob.height + 0.15) continue; // Firing cleanly over obstacles while flying!
       const cx = ax + segX * t;
       const cz = az + segZ * t;
       const dSq = (ob.x - cx) * (ob.x - cx) + (ob.z - cz) * (ob.z - cz);
@@ -788,17 +1132,15 @@ export class ArenaEngine {
   private findAimAssistTarget(
     player: FighterEntity,
   ): {
-    target: FighterEntity;
     yawDiff: number;
     pitchDiff: number;
     dist: number;
   } | null {
-    const eyeY = Math.max(1.42, player.rig.height * 0.84);
-    const maxRange = player.spec.attackBehavior === 'seismic_slab' ? 16 : 34;
-    const maxYawCone = 0.38; // ~22 degrees magnetic aim-assist cone
+    const eyeY = player.pos.y + Math.max(1.42, player.rig.height * 0.84);
+    const maxRange = player.spec.attackBehavior === 'seismic_slab' ? 18 : 56;
+    const maxYawCone = 0.36;
 
     let best: {
-      target: FighterEntity;
       yawDiff: number;
       pitchDiff: number;
       dist: number;
@@ -820,24 +1162,71 @@ export class ArenaEngine {
 
       if (Math.abs(yawDiff) > maxYawCone) continue;
 
-      const targetY = Math.max(0.85, f.rig.height * 0.56);
+      const targetY = f.pos.y + Math.max(0.85, f.rig.height * 0.56);
+      const targetPitch = Math.atan2(targetY - eyeY, horizDist);
+      const pitchDiff = targetPitch - this.playerPitch;
+      if (Math.abs(pitchDiff) > 0.52) continue;
+
+      if (
+        !this.hasClearLineOfSight(
+          player.pos.x,
+          eyeY,
+          player.pos.z,
+          f.pos.x,
+          targetY,
+          f.pos.z,
+        )
+      ) {
+        continue;
+      }
+
+      const score = Math.abs(yawDiff) + horizDist * 0.003;
+      if (!best || score < best.score) {
+        best = {yawDiff, pitchDiff, dist: horizDist, score};
+      }
+    }
+
+    // Also assist slightly toward active TNT crates when aiming near them
+    for (const t of this.tntBoxes) {
+      if (!t.active) continue;
+      const dx = t.pos.x - player.pos.x;
+      const dz = t.pos.z - player.pos.z;
+      const horizDist = Math.hypot(dx, dz);
+      if (horizDist < 1.0 || horizDist > maxRange) continue;
+
+      const targetYaw = Math.atan2(dx, dz);
+      let yawDiff = targetYaw - player.yaw;
+      while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+      while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+
+      if (Math.abs(yawDiff) > 0.24) continue;
+
+      const targetY = 0.85;
       const targetPitch = Math.atan2(targetY - eyeY, horizDist);
       const pitchDiff = targetPitch - this.playerPitch;
       if (Math.abs(pitchDiff) > 0.42) continue;
 
-      if (!this.hasClearLineOfSight(player.pos.x, player.pos.z, f.pos.x, f.pos.z)) {
+      if (
+        !this.hasClearLineOfSight(
+          player.pos.x,
+          eyeY,
+          player.pos.z,
+          t.pos.x,
+          targetY,
+          t.pos.z,
+        )
+      ) {
         continue;
       }
 
-      const score = Math.abs(yawDiff) + horizDist * 0.004;
+      const score = Math.abs(yawDiff) + 0.04 + horizDist * 0.003;
       if (!best || score < best.score) {
-        best = {target: f, yawDiff, pitchDiff, dist: horizDist, score};
+        best = {yawDiff, pitchDiff, dist: horizDist, score};
       }
     }
 
     return best
       ? {
-          target: best.target,
           yawDiff: best.yawDiff,
           pitchDiff: best.pitchDiff,
           dist: best.dist,
@@ -845,21 +1234,21 @@ export class ArenaEngine {
       : null;
   }
 
-  private detectCrosshairTarget(player: FighterEntity): FighterEntity | null {
-    const eyeY = Math.max(1.42, player.rig.height * 0.84);
+  private detectCrosshairTarget(player: FighterEntity): CrosshairLockTarget | null {
+    const eyeY = player.pos.y + Math.max(1.42, player.rig.height * 0.84);
     const cosPitch = Math.cos(this.playerPitch);
     const rayX = Math.sin(player.yaw) * cosPitch;
     const rayY = Math.sin(this.playerPitch);
     const rayZ = Math.cos(player.yaw) * cosPitch;
 
-    const maxRange = player.spec.attackBehavior === 'seismic_slab' ? 11.5 : 34;
-    let bestTarget: FighterEntity | null = null;
+    const maxRange = player.spec.attackBehavior === 'seismic_slab' ? 14.5 : 56;
+    let bestTarget: CrosshairLockTarget | null = null;
     let bestAngError = Infinity;
 
     for (const f of this.fighters) {
       if (f.isPlayer || f.respawnTimer > 0) continue;
 
-      const targetY = Math.max(0.85, f.rig.height * 0.56);
+      const targetY = f.pos.y + Math.max(0.85, f.rig.height * 0.56);
       const tx = f.pos.x - player.pos.x;
       const ty = targetY - eyeY;
       const tz = f.pos.z - player.pos.z;
@@ -870,21 +1259,69 @@ export class ArenaEngine {
       const rx = tx - rayX * proj;
       const ry = ty - rayY * proj;
       const rz = tz - rayZ * proj;
-      // Weight horizontal accuracy tightly and be slightly forgiving vertically for natural twin-stick aiming
       const perpDist = Math.hypot(rx, ry * 0.72, rz);
-      const lockRadius = 1.15 + proj * 0.038;
+      const lockRadius = 1.18 + proj * 0.036;
       if (perpDist > lockRadius) continue;
 
-      if (!this.hasClearLineOfSight(player.pos.x, player.pos.z, f.pos.x, f.pos.z)) {
+      if (
+        !this.hasClearLineOfSight(
+          player.pos.x,
+          eyeY,
+          player.pos.z,
+          f.pos.x,
+          targetY,
+          f.pos.z,
+        )
+      ) {
         continue;
       }
 
       const angError = perpDist / proj;
       if (angError < bestAngError) {
         bestAngError = angError;
-        bestTarget = f;
+        bestTarget = {kind: 'fighter', fighter: f};
       }
     }
+
+    // Also allow aiming and auto-firing straight at active TNT explosive boxes!
+    for (const t of this.tntBoxes) {
+      if (!t.active) continue;
+
+      const targetY = 0.85;
+      const tx = t.pos.x - player.pos.x;
+      const ty = targetY - eyeY;
+      const tz = t.pos.z - player.pos.z;
+
+      const proj = tx * rayX + ty * rayY + tz * rayZ;
+      if (proj < 0.8 || proj > maxRange) continue;
+
+      const rx = tx - rayX * proj;
+      const ry = ty - rayY * proj;
+      const rz = tz - rayZ * proj;
+      const perpDist = Math.hypot(rx, ry * 0.78, rz);
+      const lockRadius = 1.1 + proj * 0.032;
+      if (perpDist > lockRadius) continue;
+
+      if (
+        !this.hasClearLineOfSight(
+          player.pos.x,
+          eyeY,
+          player.pos.z,
+          t.pos.x,
+          targetY,
+          t.pos.z,
+        )
+      ) {
+        continue;
+      }
+
+      const angError = perpDist / proj;
+      if (angError < bestAngError) {
+        bestAngError = angError;
+        bestTarget = {kind: 'tnt', tnt: t};
+      }
+    }
+
     return bestTarget;
   }
 
@@ -901,8 +1338,8 @@ export class ArenaEngine {
     player.yaw -= dx * 0.0055;
     this.playerPitch = THREE.MathUtils.clamp(
       this.playerPitch - dy * 0.0038,
-      -0.36,
-      0.36,
+      -0.78,
+      0.78,
     );
   };
 
@@ -1152,14 +1589,23 @@ export class ArenaEngine {
       explodeCloud: boolean;
       piercing: boolean;
       aimTarget: FighterEntity | null;
+      aimPoint: THREE.Vector3 | null;
     }> = {},
   ) {
     const spec = owner.spec;
     let baseYaw = owner.yaw;
-    if (overrides.aimTarget) {
+    let targetPoint: THREE.Vector3 | null = overrides.aimPoint ?? null;
+    if (!targetPoint && overrides.aimTarget) {
+      targetPoint = new THREE.Vector3(
+        overrides.aimTarget.pos.x,
+        overrides.aimTarget.pos.y + Math.max(0.85, overrides.aimTarget.rig.height * 0.56),
+        overrides.aimTarget.pos.z,
+      );
+    }
+    if (targetPoint) {
       baseYaw = Math.atan2(
-        overrides.aimTarget.pos.x - owner.pos.x,
-        overrides.aimTarget.pos.z - owner.pos.z,
+        targetPoint.x - owner.pos.x,
+        targetPoint.z - owner.pos.z,
       );
     }
     const yaw = baseYaw + angleOffset;
@@ -1168,9 +1614,11 @@ export class ArenaEngine {
 
     const start = owner.pos.clone();
     start.x += dirX * 1.15;
-    start.y = owner.isPlayer
-      ? Math.max(1.18, owner.rig.height * 0.72)
-      : Math.max(0.85, owner.rig.muzzleLocal.y);
+    start.y =
+      owner.pos.y +
+      (owner.isPlayer
+        ? Math.max(1.18, owner.rig.height * 0.72)
+        : Math.max(0.85, owner.rig.muzzleLocal.y));
     start.z += dirZ * 1.15;
 
     owner.sirenToggle = !owner.sirenToggle;
@@ -1198,16 +1646,16 @@ export class ArenaEngine {
           ? 3.4
           : 0;
 
-    if (gravity === 0 && overrides.aimTarget) {
-      const horizDist = Math.max(
-        1,
-        Math.hypot(
-          overrides.aimTarget.pos.x - start.x,
-          overrides.aimTarget.pos.z - start.z,
-        ),
-      );
-      const targetY = Math.max(0.75, overrides.aimTarget.rig.height * 0.55);
-      vy = ((targetY - start.y) / horizDist) * speed;
+    if (gravity === 0) {
+      if (targetPoint) {
+        const horizDist = Math.max(
+          1,
+          Math.hypot(targetPoint.x - start.x, targetPoint.z - start.z),
+        );
+        vy = ((targetPoint.y - start.y) / horizDist) * speed;
+      } else if (owner.isPlayer) {
+        vy = Math.sin(this.playerPitch) * speed;
+      }
     }
 
     this.projectiles.push({
@@ -1218,7 +1666,7 @@ export class ArenaEngine {
       vel: new THREE.Vector3(dirX * speed, vy, dirZ * speed),
       radius: overrides.radius ?? spec.projectileRadius,
       damage: overrides.damage ?? spec.damage,
-      life: overrides.life ?? (spec.attackBehavior === 'seismic_slab' ? 0.85 : 1.7),
+      life: overrides.life ?? (spec.attackBehavior === 'seismic_slab' ? 1.05 : 2.6),
       gravity,
       bouncesLeft:
         overrides.bounces ??
@@ -1250,7 +1698,11 @@ export class ArenaEngine {
     });
   }
 
-  private firePrimary(owner: FighterEntity, aimTarget: FighterEntity | null = null) {
+  private firePrimary(
+    owner: FighterEntity,
+    aimTarget: FighterEntity | null = null,
+    aimPoint: THREE.Vector3 | null = null,
+  ) {
     const spec = owner.spec;
     owner.fireCooldown = spec.fireRate;
     owner.attackAnim = 0.34;
@@ -1262,37 +1714,45 @@ export class ArenaEngine {
 
     if (spec.attackBehavior === 'needle_spread') {
       // Kik shoots tight 3-needle puffer dart cluster
-      this.spawnProjectile(owner, -0.13, {aimTarget});
-      this.spawnProjectile(owner, 0, {aimTarget});
-      this.spawnProjectile(owner, 0.13, {aimTarget});
+      this.spawnProjectile(owner, -0.13, {aimTarget, aimPoint});
+      this.spawnProjectile(owner, 0, {aimTarget, aimPoint});
+      this.spawnProjectile(owner, 0.13, {aimTarget, aimPoint});
     } else if (spec.attackBehavior === 'tennis_smash') {
       // Serch smashes a bouncing tennis ball AND deals close-range racket whack!
-      this.spawnProjectile(owner, 0, {aimTarget});
+      this.spawnProjectile(owner, 0, {aimTarget, aimPoint});
       this.applyMeleeArc(owner, 3.1, 16, 12);
     } else if (spec.attackBehavior === 'seismic_slab') {
-      // Miki Rhino HEADBUTT SMASH: lunges forward, slams rivals with his armored head & horn, and sends a crisp impact shockwave!
+      // Miki Rhino HEADBUTT SMASH
       const dirX = Math.sin(owner.yaw);
       const dirZ = Math.cos(owner.yaw);
       owner.knockVel.x += dirX * 11.5;
       owner.knockVel.z += dirZ * 11.5;
       this.applyMeleeArc(owner, 4.4, 30, 19);
       this.spawnBurst(
-        new THREE.Vector3(owner.pos.x + dirX * 1.6, 1.0, owner.pos.z + dirZ * 1.6),
+        new THREE.Vector3(
+          owner.pos.x + dirX * 1.6,
+          owner.pos.y + 1.0,
+          owner.pos.z + dirZ * 1.6,
+        ),
         new THREE.Color(0xf59e0b),
         10,
       );
       this.spawnProjectile(owner, 0, {
-        life: 0.42,
-        speed: 24,
-        damage: 22,
+        life: 0.56,
+        speed: 26,
+        damage: 24,
         knockback: 16,
         aimTarget,
+        aimPoint,
       });
     } else if (spec.attackBehavior === 'pebble_gatling') {
-      // More rapid slingshot with lively micro-spread
-      this.spawnProjectile(owner, (Math.random() - 0.5) * 0.08, {aimTarget});
+      // morenox69 rapid slingshot with lively micro-spread
+      this.spawnProjectile(owner, (Math.random() - 0.5) * 0.08, {
+        aimTarget,
+        aimPoint,
+      });
     } else {
-      this.spawnProjectile(owner, 0, {aimTarget});
+      this.spawnProjectile(owner, 0, {aimTarget, aimPoint});
     }
   }
 
@@ -1436,8 +1896,20 @@ export class ArenaEngine {
       const dist = Math.hypot(dx, dz);
       if (dist > range || dist < 0.001) continue;
       const dot = (dx * fwdX + dz * fwdZ) / dist;
-      if (dot > 0.35) {
+      if (dot > 0.35 && Math.abs(target.pos.y - attacker.pos.y) < 2.2) {
         this.damageFighter(target, attacker, damage, (dx / dist) * knockback, (dz / dist) * knockback);
+      }
+    }
+    // Melee strikes can also smash & detonate TNT crates!
+    for (const t of this.tntBoxes) {
+      if (!t.active) continue;
+      const dx = t.pos.x - attacker.pos.x;
+      const dz = t.pos.z - attacker.pos.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > range + 0.5 || dist < 0.001 || attacker.pos.y > 2.4) continue;
+      const dot = (dx * fwdX + dz * fwdZ) / dist;
+      if (dot > 0.35) {
+        this.damageTntBox(t, attacker, damage);
       }
     }
   }
@@ -1547,6 +2019,16 @@ export class ArenaEngine {
           timestamp: Date.now(),
         });
         if (this.killFeed.length > 5) this.killFeed.pop();
+      } else {
+        this.killFeed.unshift({
+          id: this.nextKillId++,
+          killer: 'TNT Blast',
+          victim: victim.spec.name,
+          attack: 'TNT Explosion',
+          isPlayerKiller: false,
+          timestamp: Date.now(),
+        });
+        if (this.killFeed.length > 5) this.killFeed.pop();
       }
       if (victim.isPlayer) {
         this.playerStreak = 0;
@@ -1554,17 +2036,129 @@ export class ArenaEngine {
     }
   }
 
+  private damageTntBox(
+    tnt: TntBoxEntity,
+    attacker: FighterEntity | null,
+    amount: number,
+  ) {
+    if (!tnt.active) return;
+    tnt.hp = Math.max(0, tnt.hp - amount);
+    tnt.hitFlash = 0.2;
+    if (attacker?.isPlayer) {
+      this.hitMarkerAlpha = 1.0;
+      arcadeAudio.playHit(tnt.hp <= 0);
+      triggerGamepadRumble(tnt.hp <= 0 ? 220 : 55, 0.35, tnt.hp <= 0 ? 0.75 : 0.18);
+    }
+    this.spawnBurst(
+      new THREE.Vector3(tnt.pos.x, 1.0, tnt.pos.z),
+      new THREE.Color(0xf97316),
+      8,
+    );
+    if (tnt.hp <= 0) {
+      this.detonateTntBox(tnt, attacker);
+    }
+  }
+
+  private detonateTntBox(tnt: TntBoxEntity, attacker: FighterEntity | null) {
+    if (!tnt.active) return;
+    tnt.active = false;
+    tnt.hp = 0;
+    tnt.mesh.visible = false;
+    tnt.respawnTimer = TNT_RESPAWN_SECONDS;
+
+    const origin = tnt.pos.clone();
+    origin.y = 0.9;
+
+    // Synthesized explosive boom, camera shake, and gamepad dual-rumble
+    arcadeAudio.playExplosion();
+    this.screenShake = Math.max(this.screenShake, 0.58);
+    triggerGamepadRumble(320, 0.9, 1.0);
+
+    // Expanding fiery shockwave sphere + ground scorch ring
+    const sphere = new THREE.Mesh(
+      new THREE.SphereGeometry(1.0, 20, 14),
+      new THREE.MeshBasicMaterial({
+        color: 0xff7b00,
+        transparent: true,
+        opacity: 0.86,
+        depthWrite: false,
+      }),
+    );
+    sphere.position.copy(origin);
+    this.scene.add(sphere);
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.65, 1.0, 28),
+      new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(origin.x, 0.18, origin.z);
+    this.scene.add(ring);
+
+    this.explosions.push({
+      sphere,
+      ring,
+      life: 0.58,
+      maxLife: 0.58,
+      maxRadius: TNT_BLAST_RADIUS * 0.92,
+    });
+
+    // Multi-layered fireball + bright flash + dark blast smoke particles
+    this.spawnBurst(origin, new THREE.Color(0xfef08a), 14);
+    this.spawnBurst(origin, new THREE.Color(0xf97316), 16);
+    this.spawnBurst(origin, new THREE.Color(0xef4444), 12);
+    this.spawnBurst(origin, new THREE.Color(0x1f2937), 10);
+
+    // Massive lethal blast damage to everyone nearby!
+    for (const f of this.fighters) {
+      if (f.respawnTimer > 0) continue;
+      const dx = f.pos.x - origin.x;
+      const dy = f.pos.y + 0.9 - origin.y;
+      const dz = f.pos.z - origin.z;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist <= TNT_BLAST_RADIUS) {
+        const falloff = 1 - (dist / TNT_BLAST_RADIUS) * 0.4;
+        const dmg = Math.round(440 * falloff);
+        const hDist = Math.max(0.1, Math.hypot(dx, dz));
+        const push = 24 * falloff;
+        f.velY = Math.max(f.velY, 6.0 * falloff);
+        this.damageFighter(
+          f,
+          attacker,
+          dmg,
+          (dx / hDist) * push,
+          (dz / hDist) * push,
+        );
+      }
+    }
+
+    // Chain-detonate any adjacent TNT boxes in range!
+    for (const other of this.tntBoxes) {
+      if (!other.active || other.id === tnt.id) continue;
+      if (other.pos.distanceTo(tnt.pos) <= TNT_BLAST_RADIUS + 1.2) {
+        this.detonateTntBox(other, attacker);
+      }
+    }
+  }
+
   // --- MOVEMENT, COLLISION & AI ---
 
   private resolveArenaCollision(pos: THREE.Vector3, entityRadius: number) {
-    // Keep within rectangular indoor CQB airsoft warehouse walls
+    // Keep within arena perimeter walls
     const maxX = ARENA_HALF_W - entityRadius;
     const maxZ = ARENA_HALF_D - entityRadius;
     pos.x = THREE.MathUtils.clamp(pos.x, -maxX, maxX);
     pos.z = THREE.MathUtils.clamp(pos.z, -maxZ, maxZ);
 
-    // Push cleanly out of CQB bunkers, tire barricades, oil drums & BB crates
+    // Push cleanly out of cover obstacles (unless jetpacking cleanly above them!)
     for (const ob of this.obstacles) {
+      if (pos.y > ob.height + 0.15) continue;
       const dx = pos.x - ob.x;
       const dz = pos.z - ob.z;
       const d = Math.hypot(dx, dz);
@@ -1573,6 +2167,105 @@ export class ArenaEngine {
         const push = minD - d;
         pos.x += (dx / d) * push;
         pos.z += (dz / d) * push;
+      }
+    }
+
+    // Keep fighters from walking through active TNT boxes when on the ground
+    for (const t of this.tntBoxes) {
+      if (!t.active || pos.y > 1.55) continue;
+      const dx = pos.x - t.pos.x;
+      const dz = pos.z - t.pos.z;
+      const d = Math.hypot(dx, dz);
+      const minD = 0.85 + entityRadius;
+      if (d < minD && d > 0.0001) {
+        const push = minD - d;
+        pos.x += (dx / d) * push;
+        pos.z += (dz / d) * push;
+      }
+    }
+  }
+
+  private getJetpackMaxAltitude(): number {
+    return this.currentSceneId === 'airsoft' || this.currentSceneId === 'restaurant'
+      ? 11.2
+      : 16.5;
+  }
+
+  private updateFighterJetpack(
+    f: FighterEntity,
+    wantsThrust: boolean,
+    dt: number,
+  ) {
+    if (f.jetpackLockout > 0) {
+      f.jetpackLockout = Math.max(0, f.jetpackLockout - dt);
+    }
+
+    const canThrust = wantsThrust && f.jetpackGas > 0.02 && f.jetpackLockout <= 0;
+    if (canThrust) {
+      f.jetpackActive = true;
+      f.jetpackGas = Math.max(0, f.jetpackGas - dt);
+      if (f.jetpackGas <= 0.01) {
+        f.jetpackGas = 0;
+        f.jetpackActive = false;
+        f.jetpackLockout = 0.45;
+      }
+      // Smooth upward boost
+      f.velY = THREE.MathUtils.damp(f.velY, 8.8, 7.2, dt);
+    } else {
+      f.jetpackActive = false;
+      // 30-second full recovery from 0 to 5s gas
+      f.jetpackGas = Math.min(
+        JETPACK_MAX_GAS,
+        f.jetpackGas + dt * JETPACK_RECHARGE_RATE,
+      );
+      if (f.pos.y > 0.001) {
+        // Slow, smooth parachute-like controlled descent
+        f.velY = Math.max(-2.3, f.velY - 5.2 * dt);
+      } else {
+        f.velY = 0;
+      }
+    }
+
+    f.pos.y += f.velY * dt;
+    const maxAlt = this.getJetpackMaxAltitude();
+    if (f.pos.y >= maxAlt) {
+      f.pos.y = maxAlt;
+      if (f.velY > 0) f.velY = 0;
+    }
+    if (f.pos.y <= 0) {
+      f.pos.y = 0;
+      f.velY = 0;
+    }
+
+    // Animate 3D jetpack flames & exhaust sparks
+    f.jetpackFlame.visible = f.jetpackActive;
+    if (f.jetpackActive) {
+      const flicker = 0.85 + Math.sin(this.elapsed * 42 + f.pos.x) * 0.25;
+      f.jetpackFlame.scale.set(1, flicker, 1);
+      f.jetpackParticleAccum += dt;
+      if (f.jetpackParticleAccum >= 0.07) {
+        f.jetpackParticleAccum = 0;
+        const pMat = new THREE.MeshBasicMaterial({
+          color: Math.random() > 0.4 ? 0xf97316 : 0xfef08a,
+        });
+        const m = new THREE.Mesh(this.particleGeo, pMat);
+        m.position.set(
+          f.pos.x + (Math.random() - 0.5) * 0.35,
+          Math.max(0.25, f.pos.y + 0.35),
+          f.pos.z + (Math.random() - 0.5) * 0.35,
+        );
+        this.scene.add(m);
+        this.particles.push({
+          mesh: m,
+          vel: new THREE.Vector3(
+            (Math.random() - 0.5) * 1.4,
+            -4.5 - Math.random() * 2.5,
+            (Math.random() - 0.5) * 1.4,
+          ),
+          life: 0.26,
+          maxLife: 0.26,
+          gravity: 2,
+        });
       }
     }
   }
@@ -1631,13 +2324,12 @@ export class ArenaEngine {
     player.yaw += this.aimYawVel * dt;
     this.playerPitch = THREE.MathUtils.clamp(
       this.playerPitch + this.aimPitchVel * dt,
-      -0.34,
-      0.34,
+      -0.78,
+      0.78,
     );
 
-    // Magnetic Auto-Aim: when close to aiming at a visible enemy, glide smoothly right onto them!
+    // Magnetic Auto-Aim: when close to aiming at a visible enemy or TNT box, glide smoothly right onto them!
     if (assist) {
-      // Allow player to break away cleanly if pushing strongly in the opposite direction
       const breakingAway =
         Math.abs(rawTurn) > 0.65 && Math.sign(-rawTurn) !== Math.sign(assist.yawDiff);
       if (!breakingAway) {
@@ -1646,14 +2338,28 @@ export class ArenaEngine {
         player.yaw += assist.yawDiff * t;
         this.playerPitch = THREE.MathUtils.clamp(
           this.playerPitch + assist.pitchDiff * t,
-          -0.34,
-          0.34,
+          -0.78,
+          0.78,
         );
       }
-    } else if (Math.abs(rawPitch) < 0.04 && this.pointerLookId === null) {
-      // Gently self-level pitch back to horizon when exploring so view stays smooth
+    } else if (
+      Math.abs(rawPitch) < 0.04 &&
+      this.pointerLookId === null &&
+      player.pos.y < 0.5
+    ) {
+      // Gently self-level pitch back to horizon when exploring on ground
       this.playerPitch = THREE.MathUtils.damp(this.playerPitch, 0, 2.6, dt);
     }
+
+    // Jetpack control: Space, Shift, F, Virtual Jetpack button, or Xbox LB/LT/B
+    const wantsJetpack =
+      this.virtualJetpackHeld ||
+      this.keys.has('Space') ||
+      this.keys.has('ShiftLeft') ||
+      this.keys.has('ShiftRight') ||
+      this.keys.has('KeyF') ||
+      Boolean(gp?.jetpack);
+    this.updateFighterJetpack(player, wantsJetpack, dt);
 
     if (player.chargeTimer > 0) {
       // Rolling pillbug / Rhino stampede override!
@@ -1663,12 +2369,12 @@ export class ArenaEngine {
       player.yaw = Math.atan2(player.chargeDir.x, player.chargeDir.z);
       this.checkChargeImpacts(player);
       this.lockedTargetName = null;
+      this.lockedTargetIsTnt = false;
       this.autoFiring = false;
       return;
     }
 
     // First-person movement relative to player's current facing yaw
-    // Left circle + Xbox Left Stick + WASD / ArrowUp / ArrowDown
     let inX = this.joystickMove.x + (gp ? gp.moveX : 0);
     let inZ = this.joystickMove.z + (gp ? gp.moveZ : 0);
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) inZ -= 1;
@@ -1678,7 +2384,8 @@ export class ArenaEngine {
 
     const len = Math.hypot(inX, inZ);
     const speedMult = player.slowTimer > 0 ? 0.62 : 1.0;
-    const moveSpd = player.spec.moveSpeed * speedMult;
+    const airBonus = player.pos.y > 0.35 ? 1.12 : 1.0;
+    const moveSpd = player.spec.moveSpeed * speedMult * airBonus;
 
     if (len > 0.05) {
       const mag = Math.min(1, len);
@@ -1686,7 +2393,6 @@ export class ArenaEngine {
       const forward = -inZ / len;
       const fwdX = Math.sin(player.yaw);
       const fwdZ = Math.cos(player.yaw);
-      // Right vector in Three.js XZ plane when facing (+sin, +cos) is (-cos, +sin)
       const rightX = -fwdZ;
       const rightZ = fwdX;
       const wx = fwdX * forward + rightX * strafe;
@@ -1701,22 +2407,39 @@ export class ArenaEngine {
     player.pos.x += player.vel.x * dt;
     player.pos.z += player.vel.z * dt;
 
-    // Automatic enemy detection under the FPS crosshair + automatic firing!
+    // Automatic enemy & TNT box detection under FPS crosshair + automatic firing!
     const locked = this.detectCrosshairTarget(player);
     if (locked) {
-      this.lockedTargetName = locked.spec.name;
-      this.lockedTargetHp = Math.ceil(locked.hp);
-      this.lockedTargetMaxHp = locked.maxHp;
-      this.autoFiring = true;
-      if (player.fireCooldown <= 0) {
-        this.firePrimary(player, locked);
+      if (locked.kind === 'fighter') {
+        this.lockedTargetName = locked.fighter.spec.name;
+        this.lockedTargetHp = Math.ceil(locked.fighter.hp);
+        this.lockedTargetMaxHp = locked.fighter.maxHp;
+        this.lockedTargetIsTnt = false;
+        this.autoFiring = true;
+        if (player.fireCooldown <= 0) {
+          this.firePrimary(player, locked.fighter, null);
+        }
+      } else {
+        this.lockedTargetName = 'TNT Box';
+        this.lockedTargetHp = Math.ceil(locked.tnt.hp);
+        this.lockedTargetMaxHp = locked.tnt.maxHp;
+        this.lockedTargetIsTnt = true;
+        this.autoFiring = true;
+        if (player.fireCooldown <= 0) {
+          this.firePrimary(
+            player,
+            null,
+            new THREE.Vector3(locked.tnt.pos.x, 0.85, locked.tnt.pos.z),
+          );
+        }
       }
     } else {
       this.lockedTargetName = null;
+      this.lockedTargetIsTnt = false;
       this.autoFiring = false;
-      // Optional manual shot via Space, Xbox RT, or Xbox A
-      if ((this.keys.has('Space') || gp?.manualFire) && player.fireCooldown <= 0) {
-        this.firePrimary(player, null);
+      // Optional manual shot via Xbox RT or Xbox A
+      if (gp?.manualFire && player.fireCooldown <= 0) {
+        this.firePrimary(player, null, null);
       }
     }
   }
@@ -1813,14 +2536,32 @@ export class ArenaEngine {
     bot.pos.x += bot.vel.x * dt;
     bot.pos.z += bot.vel.z * dt;
 
-    // Fire when lined up and in range
-    if (dist < 22 && Math.abs(diff) < 0.35) {
-      if (bot.specialCooldown <= 0 && dist < 14 && Math.random() < 0.45) {
+    // AI Bot Jetpack behavior (same 5s gas / 30s recovery rules!)
+    bot.aiJetpackCooldown = Math.max(0, bot.aiJetpackCooldown - dt);
+    if (bot.aiJetpackTimer > 0) {
+      bot.aiJetpackTimer = Math.max(0, bot.aiJetpackTimer - dt);
+      if (bot.jetpackGas <= 0.1) {
+        bot.aiJetpackTimer = 0;
+        bot.aiJetpackCooldown = 10 + Math.random() * 12;
+      }
+    } else if (
+      bot.aiJetpackCooldown <= 0 &&
+      bot.jetpackGas >= 2.2 &&
+      dist < 32 &&
+      Math.random() < 0.03
+    ) {
+      bot.aiJetpackTimer = 1.4 + Math.random() * 1.8;
+      bot.aiJetpackCooldown = 9 + Math.random() * 12;
+    }
+    this.updateFighterJetpack(bot, bot.aiJetpackTimer > 0, dt);
+
+    // Fire when lined up and in range (pass target so bots aim in 3D when flying!)
+    if (dist < 36 && Math.abs(diff) < 0.35) {
+      if (bot.specialCooldown <= 0 && dist < 18 && Math.random() < 0.45) {
         this.tryTriggerSpecial(bot);
       } else if (bot.fireCooldown <= 0) {
-        // Add slight human-like bot fire delay
-        this.firePrimary(bot);
-        bot.fireCooldown += 0.22 + Math.random() * 0.24;
+        this.firePrimary(bot, target, null);
+        bot.fireCooldown += 0.24 + Math.random() * 0.26;
       }
     }
   }
@@ -1935,16 +2676,36 @@ export class ArenaEngine {
       }
       if (removed) continue;
 
-      // Fighter collision
+      // TNT Crate collision (short life -> BOOM!)
       const owner = this.fighters.find((f) => f.id === p.ownerId) ?? null;
+      for (const t of this.tntBoxes) {
+        if (!t.active) continue;
+        const dx = t.pos.x - p.pos.x;
+        const dz = t.pos.z - p.pos.z;
+        const hitR = 0.95 + p.radius;
+        if (dx * dx + dz * dz < hitR * hitR && Math.abs(p.pos.y - 0.8) < 1.25 + p.radius) {
+          this.damageTntBox(t, owner, p.damage);
+          if (!p.piercing) {
+            this.scene.remove(p.mesh);
+            this.projectiles.splice(i, 1);
+            removed = true;
+            break;
+          }
+        }
+      }
+      if (removed) continue;
+
+      // Fighter collision (3D horizontal + vertical check for jetpack aerial combat)
       for (const f of this.fighters) {
         if (f.id === p.ownerId || f.respawnTimer > 0 || p.hitIds.has(f.id)) {
           continue;
         }
         const dx = f.pos.x - p.pos.x;
         const dz = f.pos.z - p.pos.z;
-        const hitR = 0.95 + p.radius;
-        if (dx * dx + dz * dz < hitR * hitR) {
+        const hitR = 0.98 + p.radius;
+        const centerY = f.pos.y + Math.max(0.85, f.rig.height * 0.54);
+        const vertTol = Math.max(1.15, f.rig.height * 0.62) + p.radius;
+        if (dx * dx + dz * dz < hitR * hitR && Math.abs(centerY - p.pos.y) < vertTol) {
           p.hitIds.add(f.id);
           const vLen = Math.max(0.1, Math.hypot(p.vel.x, p.vel.z));
           this.damageFighter(
@@ -2036,8 +2797,9 @@ export class ArenaEngine {
 
       for (const f of this.fighters) {
         if (f.respawnTimer > 0 || f.hp >= f.maxHp) continue;
-        if (f.pos.distanceTo(p.pos) < 1.55) {
-          f.hp = Math.min(f.maxHp, f.hp + 38);
+        if (f.pos.distanceTo(p.pos) < 1.85) {
+          const healAmt = f.isPlayer ? 75 : 42;
+          f.hp = Math.min(f.maxHp, f.hp + healAmt);
           p.active = false;
           p.mesh.visible = false;
           p.respawnTimer = 11;
@@ -2045,6 +2807,76 @@ export class ArenaEngine {
           if (f.isPlayer) arcadeAudio.playPickup();
           break;
         }
+      }
+    }
+  }
+
+  private updateTntBoxes(dt: number) {
+    for (const t of this.tntBoxes) {
+      if (!t.active) {
+        t.respawnTimer -= dt;
+        if (t.respawnTimer <= 0) {
+          t.active = true;
+          t.hp = t.maxHp;
+          t.hitFlash = 0;
+          t.mesh.visible = true;
+          t.mesh.position.copy(t.pos);
+          this.spawnBurst(
+            new THREE.Vector3(t.pos.x, 0.8, t.pos.z),
+            new THREE.Color(0xfacc15),
+            6,
+          );
+        }
+        continue;
+      }
+
+      t.hitFlash = Math.max(0, t.hitFlash - dt);
+      const beaconMat = t.beacon.material as THREE.MeshStandardMaterial;
+      beaconMat.emissiveIntensity =
+        1.1 + Math.sin(this.elapsed * 9 + t.pos.x) * 0.65;
+
+      // Slight rattle when damaged
+      if (t.hitFlash > 0) {
+        t.mesh.position.set(
+          t.pos.x + (Math.random() - 0.5) * 0.14,
+          0,
+          t.pos.z + (Math.random() - 0.5) * 0.14,
+        );
+      } else {
+        t.mesh.position.copy(t.pos);
+      }
+
+      const hpParent = t.hpBarFill.parent;
+      if (hpParent) {
+        hpParent.quaternion.copy(this.camera.quaternion);
+      }
+      const ratio = Math.max(0.001, t.hp / t.maxHp);
+      t.hpBarFill.scale.x = ratio;
+      t.hpBarFill.position.x = -(1 - ratio) * 0.56;
+    }
+  }
+
+  private updateExplosions(dt: number) {
+    for (let i = this.explosions.length - 1; i >= 0; i--) {
+      const ex = this.explosions[i];
+      ex.life -= dt;
+      const progress = 1 - Math.max(0, ex.life / ex.maxLife);
+      const radius = 0.8 + progress * ex.maxRadius;
+      ex.sphere.scale.setScalar(radius);
+      (ex.sphere.material as THREE.MeshBasicMaterial).opacity =
+        (1 - progress) * 0.78;
+      ex.ring.scale.setScalar(radius * 1.15);
+      (ex.ring.material as THREE.MeshBasicMaterial).opacity =
+        (1 - progress) * 0.9;
+
+      if (ex.life <= 0) {
+        this.scene.remove(ex.sphere);
+        this.scene.remove(ex.ring);
+        ex.sphere.geometry.dispose();
+        (ex.sphere.material as THREE.Material).dispose();
+        ex.ring.geometry.dispose();
+        (ex.ring.material as THREE.Material).dispose();
+        this.explosions.splice(i, 1);
       }
     }
   }
@@ -2060,15 +2892,15 @@ export class ArenaEngine {
     // Patrol combat gunship helicopter overhead with spinning rotors
     if (this.gunship) {
       const orbitA = this.elapsed * 0.22;
-      const orbitR = 36;
+      const orbitR = 54;
       this.gunship.root.position.set(
         Math.cos(orbitA) * orbitR,
-        24 + Math.sin(this.elapsed * 0.9) * 1.1,
+        30 + Math.sin(this.elapsed * 0.9) * 1.4,
         Math.sin(orbitA) * orbitR,
       );
       this.gunship.root.rotation.y = -orbitA;
-      this.gunship.root.rotation.z = 0.16; // Slight tactical bank into turn
-      this.gunship.root.rotation.x = 0.07; // Forward nose pitch
+      this.gunship.root.rotation.z = 0.16;
+      this.gunship.root.rotation.x = 0.07;
       this.gunship.mainRotor.rotation.y += dt * 26;
       this.gunship.tailRotor.rotation.x += dt * 34;
     }
@@ -2164,7 +2996,11 @@ export class ArenaEngine {
           f.hp = f.maxHp;
           f.pos.copy(this.findSafeRespawnPoint());
           f.vel.set(0, 0, 0);
+          f.velY = 0;
           f.knockVel.set(0, 0, 0);
+          f.jetpackGas = JETPACK_MAX_GAS;
+          f.jetpackActive = false;
+          f.jetpackLockout = 0;
           f.yaw = Math.atan2(-f.pos.x, -f.pos.z);
           // Keep player body hidden in 1st-person POV
           f.rig.root.visible = !f.isPlayer;
@@ -2246,6 +3082,8 @@ export class ArenaEngine {
     this.updateSporeClouds(dt);
     this.updateParticles(dt);
     this.updatePickups(dt);
+    this.updateTntBoxes(dt);
+    this.updateExplosions(dt);
 
     // First-Person Shooter (FPS) Eye-Level Camera & Foreground Viewmodel
     const player = this.fighters.find((f) => f.isPlayer);
@@ -2260,8 +3098,12 @@ export class ArenaEngine {
           1,
           Math.hypot(player.vel.x, player.vel.z) / Math.max(1, player.spec.moveSpeed),
         );
-        const bobY = Math.abs(Math.sin(this.elapsed * 9)) * 0.065 * speedRatio;
-        const eyeY = Math.max(1.42, player.rig.height * 0.84) + bobY;
+        const bobY =
+          player.pos.y < 0.2
+            ? Math.abs(Math.sin(this.elapsed * 9)) * 0.065 * speedRatio
+            : 0;
+        const eyeY =
+          player.pos.y + Math.max(1.42, player.rig.height * 0.84) + bobY;
 
         const shakeX =
           this.screenShake > 0 ? (Math.random() - 0.5) * this.screenShake * 0.32 : 0;
@@ -2328,14 +3170,19 @@ export class ArenaEngine {
       }))
       .sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
 
+    const defaultMaxHp = Math.round(spec.maxHp * PLAYER_HP_MULTIPLIER);
+
     this.onHudUpdate({
       mode: this.mode,
-      playerHp: player ? Math.ceil(player.hp) : spec.maxHp,
-      playerMaxHp: player ? player.maxHp : spec.maxHp,
+      playerHp: player ? Math.ceil(player.hp) : defaultMaxHp,
+      playerMaxHp: player ? player.maxHp : defaultMaxHp,
       specialReadyRatio: player
         ? 1 - Math.min(1, player.specialCooldown / player.spec.specialCooldown)
         : 1,
       specialCooldownRemaining: player ? player.specialCooldown : 0,
+      jetpackGas: player ? player.jetpackGas : JETPACK_MAX_GAS,
+      jetpackMaxGas: JETPACK_MAX_GAS,
+      jetpackActive: Boolean(player && player.jetpackActive),
       kills: player ? player.kills : 0,
       deaths: player ? player.deaths : 0,
       streak: this.playerStreak,
@@ -2350,8 +3197,39 @@ export class ArenaEngine {
       lockedTargetName: this.lockedTargetName,
       lockedTargetHp: this.lockedTargetHp,
       lockedTargetMaxHp: this.lockedTargetMaxHp,
+      lockedTargetIsTnt: this.lockedTargetIsTnt,
       autoFiring: this.autoFiring,
       playerRespawning: Boolean(player && player.respawnTimer > 0),
+      minimap: {
+        arenaHalfW: ARENA_HALF_W,
+        arenaHalfD: ARENA_HALF_D,
+        obstacles: this.obstacles.map((o) => ({
+          x: o.x,
+          z: o.z,
+          radius: o.radius,
+          kind: o.kind,
+        })),
+        fighters: this.fighters.map((f) => ({
+          id: f.id,
+          x: f.pos.x,
+          z: f.pos.z,
+          y: f.pos.y,
+          yaw: f.yaw,
+          isPlayer: f.isPlayer,
+          alive: f.respawnTimer <= 0,
+          flying: f.pos.y > 0.35,
+        })),
+        pickups: this.pickups.map((p) => ({
+          x: p.pos.x,
+          z: p.pos.z,
+          active: p.active,
+        })),
+        tntBoxes: this.tntBoxes.map((t) => ({
+          x: t.pos.x,
+          z: t.pos.z,
+          active: t.active,
+        })),
+      },
     });
   }
 

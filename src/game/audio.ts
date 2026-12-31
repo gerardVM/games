@@ -159,6 +159,17 @@ class ArcadeAudioEngine {
     this.tone(ctx, 'sine', 784, 1046, 0.12, 0.14, now + 0.08);
   }
 
+  public playExplosion() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Deep sub-bass detonation thump + crackling fiery shockwave
+    this.tone(ctx, 'sawtooth', 140, 32, 0.42, 0.34, now);
+    this.tone(ctx, 'triangle', 95, 28, 0.52, 0.38, now);
+    this.noiseBurst(ctx, 0.48, 380, 0.34, now);
+    this.noiseBurst(ctx, 0.24, 1450, 0.22, now + 0.02);
+  }
+
   private tone(
     ctx: AudioContext,
     type: OscillatorType,
