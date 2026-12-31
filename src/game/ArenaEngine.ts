@@ -10,9 +10,12 @@ import {animateAnimalRig, buildAnimalModel, type AnimalRig} from './animalModels
 import {
   ARENA_HALF_D,
   ARENA_HALF_W,
-  buildSingleArena,
+  buildArenaByScene,
+  disposeArenaGroup,
+  type ArenaLightingConfig,
   type ArenaObstacle,
   type GunshipRig,
+  type SceneId,
   type SmokePlume,
 } from './arena';
 import {arcadeAudio} from './audio';
@@ -210,11 +213,18 @@ export class ArenaEngine {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private isSoftwareGl: boolean;
+  private currentSceneId: SceneId = 'combat';
+  private arenaGroup: THREE.Group | null = null;
+  private hemiLight: THREE.HemisphereLight;
+  private keyLight: THREE.DirectionalLight;
+  private rimLight: THREE.DirectionalLight;
+  private currentLighting: ArenaLightingConfig | null = null;
   private obstacles: ArenaObstacle[] = [];
   private spawnPoints: THREE.Vector3[] = [];
   private animatedFlags: THREE.Mesh[] = [];
   private gunship: GunshipRig | null = null;
   private smokePlumes: SmokePlume[] = [];
+  private animatedOrbitals: THREE.Object3D[] = [];
 
   private fighters: FighterEntity[] = [];
   private projectiles: ProjectileEntity[] = [];
@@ -278,7 +288,7 @@ export class ArenaEngine {
 
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || window.innerHeight;
-    this.camera = new THREE.PerspectiveCamera(48, w / h, 0.08, 280);
+    this.camera = new THREE.PerspectiveCamera(48, w / h, 0.08, 340);
     this.camera.position.set(0, 4.2, 8.2);
     this.scene.add(this.camera);
 
@@ -302,44 +312,32 @@ export class ArenaEngine {
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     pmrem.dispose();
 
-    // Outdoor Call of Duty Golden-Hour Combat Lighting Rig
-    const hemi = new THREE.HemisphereLight(0xa3bdd6, 0x5c4c3a, 0.96);
-    this.scene.add(hemi);
+    // Scene 3-point lighting rig (dynamically updated per selected scene)
+    this.hemiLight = new THREE.HemisphereLight(0xa3bdd6, 0x5c4c3a, 0.96);
+    this.scene.add(this.hemiLight);
 
-    const sunKey = new THREE.DirectionalLight(0xffdfba, 2.25);
-    sunKey.position.set(24, 32, 18);
-    sunKey.castShadow = !this.isSoftwareGl;
-    sunKey.shadow.mapSize.set(2048, 2048);
-    sunKey.shadow.camera.left = -30;
-    sunKey.shadow.camera.right = 30;
-    sunKey.shadow.camera.top = 30;
-    sunKey.shadow.camera.bottom = -30;
-    sunKey.shadow.camera.near = 2;
-    sunKey.shadow.camera.far = 85;
-    sunKey.shadow.bias = -0.0005;
-    sunKey.shadow.normalBias = 0.02;
-    this.scene.add(sunKey);
+    this.keyLight = new THREE.DirectionalLight(0xffdfba, 2.25);
+    this.keyLight.position.set(24, 32, 18);
+    this.keyLight.castShadow = !this.isSoftwareGl;
+    this.keyLight.shadow.mapSize.set(2048, 2048);
+    this.keyLight.shadow.camera.left = -30;
+    this.keyLight.shadow.camera.right = 30;
+    this.keyLight.shadow.camera.top = 30;
+    this.keyLight.shadow.camera.bottom = -30;
+    this.keyLight.shadow.camera.near = 2;
+    this.keyLight.shadow.camera.far = 85;
+    this.keyLight.shadow.bias = -0.0005;
+    this.keyLight.shadow.normalBias = 0.02;
+    this.scene.add(this.keyLight);
 
-    const skyRim = new THREE.DirectionalLight(0x8bb0cf, 0.72);
-    skyRim.position.set(-22, 18, -20);
-    this.scene.add(skyRim);
+    this.rimLight = new THREE.DirectionalLight(0x8bb0cf, 0.72);
+    this.rimLight.position.set(-22, 18, -20);
+    this.scene.add(this.rimLight);
 
-    // Build outdoor urban tactical combat arena
-    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
-    const built = buildSingleArena(maxAniso);
-    this.scene.add(built.group);
-    this.obstacles = built.obstacles;
-    this.spawnPoints = built.spawnPoints;
-    this.animatedFlags = built.animatedFlags;
-    this.gunship = built.gunship;
-    this.smokePlumes = built.smokePlumes;
+    // Build initial combat arena
+    this.loadSceneInternal('combat');
 
-    // Health pickups
-    for (const spot of built.pickupSpots) {
-      this.pickups.push(this.createHealthPickup(spot));
-    }
-
-    // Build initial character showcase on the central CQB pad
+    // Build initial character showcase on the central pad
     this.setSelectedCharacter('julius');
 
     // Bind input & resize listeners
@@ -428,7 +426,69 @@ export class ArenaEngine {
     );
   }
 
-  public startMatch(characterId: CharacterId) {
+  private loadSceneInternal(sceneId: SceneId) {
+    if (this.arenaGroup) {
+      this.scene.remove(this.arenaGroup);
+      disposeArenaGroup(this.arenaGroup);
+      this.arenaGroup = null;
+    }
+
+    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    const built = buildArenaByScene(sceneId, maxAniso);
+    this.currentSceneId = sceneId;
+    this.arenaGroup = built.group;
+    this.scene.add(built.group);
+    this.obstacles = built.obstacles;
+    this.spawnPoints = built.spawnPoints;
+    this.animatedFlags = built.animatedFlags;
+    this.gunship = built.gunship;
+    this.smokePlumes = built.smokePlumes;
+    this.animatedOrbitals = built.animatedOrbitals;
+    this.currentLighting = built.lighting;
+
+    // Apply per-scene sky background, horizon fog, tone exposure, and 3-point lighting
+    const L = built.lighting;
+    this.scene.background = new THREE.Color(L.background);
+    this.scene.fog = new THREE.FogExp2(L.fogColor, L.fogDensity);
+    this.renderer.toneMappingExposure = L.exposure;
+
+    this.hemiLight.color.setHex(L.hemiSky);
+    this.hemiLight.groundColor.setHex(L.hemiGround);
+    this.hemiLight.intensity = L.hemiIntensity;
+
+    this.keyLight.color.setHex(L.keyColor);
+    this.keyLight.intensity = L.keyIntensity;
+    this.keyLight.position.set(L.keyPos[0], L.keyPos[1], L.keyPos[2]);
+
+    this.rimLight.color.setHex(L.rimColor);
+    this.rimLight.intensity = L.rimIntensity;
+    this.rimLight.position.set(L.rimPos[0], L.rimPos[1], L.rimPos[2]);
+
+    // Sync health pickup positions on first load or scene swap
+    if (this.pickups.length === 0) {
+      for (const spot of built.pickupSpots) {
+        this.pickups.push(this.createHealthPickup(spot));
+      }
+    } else {
+      built.pickupSpots.forEach((spot, idx) => {
+        const p = this.pickups[idx];
+        if (p) {
+          p.pos.copy(spot);
+          p.mesh.position.set(spot.x, 0.75, spot.z);
+        }
+      });
+    }
+  }
+
+  public setScene(sceneId: SceneId) {
+    if (sceneId === this.currentSceneId && this.arenaGroup) return;
+    this.loadSceneInternal(sceneId);
+  }
+
+  public startMatch(characterId: CharacterId, sceneId?: SceneId) {
+    if (sceneId && sceneId !== this.currentSceneId) {
+      this.loadSceneInternal(sceneId);
+    }
     this.selectedCharacter = characterId;
     this.clearBattleEntities();
     this.clearFpsViewmodel();
@@ -2020,6 +2080,15 @@ export class ArenaEngine {
       s.mesh.rotation.y += dt * 0.28;
     }
 
+    // Gently rotate celestial planets, moons, and zero-G asteroids in Space scene
+    this.animatedOrbitals.forEach((obj, idx) => {
+      const rate = idx < 4 ? 0.075 : 0.22 + (idx % 3) * 0.08;
+      obj.rotation.y += dt * rate;
+      if (idx >= 4) {
+        obj.rotation.x += dt * 0.14;
+      }
+    });
+
     if (this.mode === 'select') {
       // Smooth turntable showcase of the selected 3D cartoon animal on the central LZ helipad
       const orbitAngle = this.elapsed * 0.42;
@@ -2046,9 +2115,11 @@ export class ArenaEngine {
     }
 
     if (this.mode === 'gameover') {
-      // Cinematic outdoor aerial victory sweep over the combat zone
+      // Cinematic victory camera sweep calibrated to outdoor/indoor ceiling bounds
       const a = this.elapsed * 0.22;
-      _v1.set(Math.sin(a) * 21, 11.5, Math.cos(a) * 21);
+      const orbitR = this.currentLighting?.gameoverOrbitRadius ?? 20;
+      const orbitY = this.currentLighting?.gameoverOrbitY ?? 10;
+      _v1.set(Math.sin(a) * orbitR, orbitY, Math.cos(a) * orbitR);
       this.camera.position.lerp(_v1, 1 - Math.exp(-3 * dt));
       this.camera.lookAt(0, 1.4, 0);
       this.updateParticles(dt);

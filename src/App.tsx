@@ -11,6 +11,11 @@ import {
   X,
 } from 'lucide-react';
 import {
+  ARENA_SCENES,
+  ARENA_SCENE_MAP,
+  type SceneId,
+} from './game/arena';
+import {
   CHARACTERS,
   CHARACTER_MAP,
   type CharacterId,
@@ -37,10 +42,12 @@ export default function App() {
   const engineRef = useRef<ArenaEngine | null>(null);
 
   const [selectedId, setSelectedId] = useState<CharacterId>('julius');
+  const [selectedScene, setSelectedScene] = useState<SceneId>('combat');
   const [muted, setMuted] = useState(false);
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [restartOpen, setRestartOpen] = useState(false);
   const [restartChoiceId, setRestartChoiceId] = useState<CharacterId>('julius');
+  const [restartSceneId, setRestartSceneId] = useState<SceneId>('combat');
   const [bestKills, setBestKills] = useState<number>(() => readBestKills());
   const [matchGreetingVisible, setMatchGreetingVisible] = useState(false);
   const greetingTimerRef = useRef<number | null>(null);
@@ -102,7 +109,10 @@ export default function App() {
       } else if (hud.mode === 'playing' && e.code === 'Escape') {
         setRestartOpen((prev) => {
           const next = !prev;
-          if (next) setRestartChoiceId(selectedId);
+          if (next) {
+            setRestartChoiceId(selectedId);
+            setRestartSceneId(selectedScene);
+          }
           engineRef.current?.setPaused(next);
           return next;
         });
@@ -110,7 +120,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [hud.mode, selectedId]);
+  }, [hud.mode, selectedId, selectedScene]);
 
   // Close restart modal automatically if match ends
   useEffect(() => {
@@ -164,13 +174,22 @@ export default function App() {
     [speakGreeting],
   );
 
+  const handleSelectScene = useCallback((sceneId: SceneId) => {
+    setSelectedScene(sceneId);
+    setRestartSceneId(sceneId);
+    engineRef.current?.setScene(sceneId);
+  }, []);
+
   const startMatchAs = useCallback(
-    (charId: CharacterId) => {
+    (charId: CharacterId, sceneId?: SceneId) => {
+      const targetScene = sceneId ?? selectedScene;
       setSelectedId(charId);
       setRestartChoiceId(charId);
+      setSelectedScene(targetScene);
+      setRestartSceneId(targetScene);
       setRestartOpen(false);
       engineRef.current?.setPaused(false);
-      engineRef.current?.startMatch(charId);
+      engineRef.current?.startMatch(charId, targetScene);
       speakGreeting(charId);
       setMatchGreetingVisible(true);
       if (greetingTimerRef.current !== null) {
@@ -180,18 +199,19 @@ export default function App() {
         setMatchGreetingVisible(false);
       }, 3400);
     },
-    [speakGreeting],
+    [selectedScene, speakGreeting],
   );
 
   const handleStartMatch = useCallback(() => {
-    startMatchAs(selectedId);
-  }, [selectedId, startMatchAs]);
+    startMatchAs(selectedId, selectedScene);
+  }, [selectedId, selectedScene, startMatchAs]);
 
   const handleOpenRestartMenu = useCallback(() => {
     setRestartChoiceId(selectedId);
+    setRestartSceneId(selectedScene);
     setRestartOpen(true);
     engineRef.current?.setPaused(true);
-  }, [selectedId]);
+  }, [selectedId, selectedScene]);
 
   const handleCloseRestartMenu = useCallback(() => {
     setRestartOpen(false);
@@ -210,8 +230,11 @@ export default function App() {
     mode: hud.mode,
     restartOpen,
     selectedId,
+    selectedScene,
     restartChoiceId,
+    restartSceneId,
     handleSelectCharacter,
+    handleSelectScene,
     startMatchAs,
     handleOpenRestartMenu,
     handleCloseRestartMenu,
@@ -222,8 +245,11 @@ export default function App() {
     mode: hud.mode,
     restartOpen,
     selectedId,
+    selectedScene,
     restartChoiceId,
+    restartSceneId,
     handleSelectCharacter,
+    handleSelectScene,
     startMatchAs,
     handleOpenRestartMenu,
     handleCloseRestartMenu,
@@ -237,6 +263,7 @@ export default function App() {
       a: false,
       b: false,
       x: false,
+      y: false,
       start: false,
       left: false,
       right: false,
@@ -248,6 +275,12 @@ export default function App() {
       return CHARACTERS[nextIdx].id;
     };
 
+    const cycleScene = (current: SceneId, delta: number): SceneId => {
+      const idx = ARENA_SCENES.findIndex((sc) => sc.id === current);
+      const nextIdx = (idx + delta + ARENA_SCENES.length) % ARENA_SCENES.length;
+      return ARENA_SCENES[nextIdx].id;
+    };
+
     const poll = () => {
       const gp = getActiveGamepad();
       if (gp) {
@@ -255,6 +288,7 @@ export default function App() {
         const a = Boolean(gp.buttons[0]?.pressed);
         const b = Boolean(gp.buttons[1]?.pressed);
         const x = Boolean(gp.buttons[2]?.pressed);
+        const y = Boolean(gp.buttons[3]?.pressed);
         const start = Boolean(gp.buttons[9]?.pressed);
         const stickX = gp.axes.length > 0 ? gp.axes[0] : 0;
         const left = Boolean(
@@ -267,6 +301,7 @@ export default function App() {
         const edgeA = a && !prev.a;
         const edgeB = b && !prev.b;
         const edgeX = x && !prev.x;
+        const edgeY = y && !prev.y;
         const edgeStart = start && !prev.start;
         const edgeLeft = left && !prev.left;
         const edgeRight = right && !prev.right;
@@ -276,11 +311,13 @@ export default function App() {
             s.handleSelectCharacter(cycleCharacter(s.selectedId, -1));
           } else if (edgeRight) {
             s.handleSelectCharacter(cycleCharacter(s.selectedId, 1));
+          } else if (edgeY) {
+            s.handleSelectScene(cycleScene(s.selectedScene, 1));
           } else if (edgeX) {
             engineRef.current?.triggerShowcaseTaunt();
             s.speakGreeting(s.selectedId);
           } else if (edgeA || edgeStart) {
-            s.startMatchAs(s.selectedId);
+            s.startMatchAs(s.selectedId, s.selectedScene);
           }
         } else if (s.mode === 'playing') {
           if (s.restartOpen) {
@@ -292,8 +329,10 @@ export default function App() {
               const nextId = cycleCharacter(s.restartChoiceId, 1);
               setRestartChoiceId(nextId);
               s.speakGreeting(nextId);
+            } else if (edgeY) {
+              setRestartSceneId(cycleScene(s.restartSceneId, 1));
             } else if (edgeA) {
-              s.startMatchAs(s.restartChoiceId);
+              s.startMatchAs(s.restartChoiceId, s.restartSceneId);
             } else if (edgeB || edgeStart) {
               s.handleCloseRestartMenu();
             }
@@ -309,8 +348,10 @@ export default function App() {
             const nextId = cycleCharacter(s.selectedId, 1);
             setSelectedId(nextId);
             s.speakGreeting(nextId);
+          } else if (edgeY) {
+            s.handleSelectScene(cycleScene(s.selectedScene, 1));
           } else if (edgeA || edgeStart) {
-            s.startMatchAs(s.selectedId);
+            s.startMatchAs(s.selectedId, s.selectedScene);
           } else if (edgeB) {
             s.handleReturnSelect();
           }
@@ -319,6 +360,7 @@ export default function App() {
         prev.a = a;
         prev.b = b;
         prev.x = x;
+        prev.y = y;
         prev.start = start;
         prev.left = left;
         prev.right = right;
@@ -473,7 +515,7 @@ export default function App() {
           <div className="mt-1 flex items-center gap-2 text-xs text-slate-300 whitespace-nowrap">
             <span>The Veldaderos</span>
             <span aria-hidden="true">·</span>
-            <span>Tactical Combat</span>
+            <span>{ARENA_SCENE_MAP[selectedScene].subtitle}</span>
             <span aria-hidden="true">·</span>
             <span className="font-mono-num text-amber-400">Best {bestKills} KO</span>
           </div>
@@ -741,6 +783,32 @@ export default function App() {
                 </div>
               </div>
 
+              {/* Scene Selector Row (live 3D environment switch!) */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 border-t border-white/10">
+                <span className="text-xs font-semibold text-slate-400 whitespace-nowrap">
+                  Arena Scene
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5 bg-slate-900/90 p-1 rounded-xl border border-white/10">
+                  {ARENA_SCENES.map((sc) => {
+                    const active = sc.id === selectedScene;
+                    return (
+                      <button
+                        key={sc.id}
+                        type="button"
+                        onClick={() => handleSelectScene(sc.id)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                          active
+                            ? 'bg-amber-500 text-slate-950 shadow-sm'
+                            : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                        }`}
+                      >
+                        {sc.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Bottom Row: All 11 Playable Cartoon Fighters Selector Strip */}
               <div className="roster-scroll flex items-center gap-2 overflow-x-auto pb-1">
                 {CHARACTERS.map((char) => {
@@ -886,43 +954,70 @@ export default function App() {
               </table>
             </div>
 
-            {/* Quick Fighter Picker before Restarting */}
-            <div className="space-y-2">
-              <div className="text-xs font-semibold text-slate-300">
-                Change Fighter for Next Match
+            {/* Quick Scene & Fighter Picker before Restarting */}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-300">
+                  Arena Scene
+                </span>
+                <div className="flex flex-wrap items-center gap-1 bg-slate-950/85 p-1 rounded-xl border border-white/10">
+                  {ARENA_SCENES.map((sc) => {
+                    const active = sc.id === selectedScene;
+                    return (
+                      <button
+                        key={sc.id}
+                        type="button"
+                        onClick={() => handleSelectScene(sc.id)}
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                          active
+                            ? 'bg-amber-500 text-slate-950'
+                            : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                        }`}
+                      >
+                        {sc.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <div className="roster-scroll flex items-center gap-2 overflow-x-auto pb-1">
-                {CHARACTERS.map((char) => {
-                  const active = char.id === selectedId;
-                  return (
-                    <button
-                      key={char.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedId(char.id);
-                        speakGreeting(char.id);
-                      }}
-                      className={`flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-left transition-all shrink-0 ${
-                        active
-                          ? 'bg-slate-800 border-amber-400 text-white'
-                          : 'bg-slate-950/80 border-white/10 text-slate-300 hover:bg-slate-800/80'
-                      }`}
-                    >
-                      <span
-                        className="w-2.5 h-6 rounded-full shrink-0"
-                        style={{backgroundColor: char.accentHex}}
-                      />
-                      <div>
-                        <div className="font-display text-xs font-bold leading-tight whitespace-nowrap">
-                          {char.name}
+
+              <div className="space-y-1.5">
+                <div className="text-xs font-semibold text-slate-300">
+                  Change Fighter for Next Match
+                </div>
+                <div className="roster-scroll flex items-center gap-2 overflow-x-auto pb-1">
+                  {CHARACTERS.map((char) => {
+                    const active = char.id === selectedId;
+                    return (
+                      <button
+                        key={char.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedId(char.id);
+                          speakGreeting(char.id);
+                        }}
+                        className={`flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-left transition-all shrink-0 ${
+                          active
+                            ? 'bg-slate-800 border-amber-400 text-white'
+                            : 'bg-slate-950/80 border-white/10 text-slate-300 hover:bg-slate-800/80'
+                        }`}
+                      >
+                        <span
+                          className="w-2.5 h-6 rounded-full shrink-0"
+                          style={{backgroundColor: char.accentHex}}
+                        />
+                        <div>
+                          <div className="font-display text-xs font-bold leading-tight whitespace-nowrap">
+                            {char.name}
+                          </div>
+                          <div className="text-[10px] text-slate-400 leading-tight whitespace-nowrap">
+                            {char.species}
+                          </div>
                         </div>
-                        <div className="text-[10px] text-slate-400 leading-tight whitespace-nowrap">
-                          {char.species}
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 
@@ -936,7 +1031,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => startMatchAs(selectedId)}
+                onClick={() => startMatchAs(selectedId, selectedScene)}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-extrabold transition-colors whitespace-nowrap"
               >
                 <RotateCcw className="w-4 h-4" />
@@ -993,8 +1088,34 @@ export default function App() {
               </div>
             </div>
 
+            {/* Scene Picker inside Pause/Restart Modal */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-300">
+                Arena Scene
+              </span>
+              <div className="flex flex-wrap items-center gap-1 bg-slate-950/85 p-1 rounded-xl border border-white/10">
+                {ARENA_SCENES.map((sc) => {
+                  const active = sc.id === restartSceneId;
+                  return (
+                    <button
+                      key={sc.id}
+                      type="button"
+                      onClick={() => setRestartSceneId(sc.id)}
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                        active
+                          ? 'bg-amber-500 text-slate-950'
+                          : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                      }`}
+                    >
+                      {sc.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* All 11 Veldaderos Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-64 overflow-y-auto pr-1 roster-scroll">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-56 overflow-y-auto pr-1 roster-scroll">
               {CHARACTERS.map((char) => {
                 const active = char.id === restartChoiceId;
                 return (
@@ -1039,11 +1160,11 @@ export default function App() {
 
               <button
                 type="button"
-                onClick={() => startMatchAs(restartChoiceId)}
+                onClick={() => startMatchAs(restartChoiceId, restartSceneId)}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-extrabold transition-colors whitespace-nowrap shadow-md"
               >
                 <RotateCcw className="w-4 h-4" />
-                Restart as {CHARACTER_MAP[restartChoiceId].name}
+                Restart ({ARENA_SCENE_MAP[restartSceneId].label})
               </button>
             </div>
           </div>

@@ -1,15 +1,84 @@
 import * as THREE from 'three';
+import {
+  buildAirsoftArena,
+  buildPaintballArena,
+  buildRestaurantArena,
+  buildSpaceArena,
+} from './arenasExtra';
 
 export const ARENA_RADIUS = 25.5;
 export const ARENA_HALF_W = 24.5;
 export const ARENA_HALF_D = 24.5;
+
+export type SceneId =
+  | 'combat'
+  | 'airsoft'
+  | 'restaurant'
+  | 'paintball'
+  | 'space';
+
+export interface ArenaSceneMeta {
+  id: SceneId;
+  label: string;
+  subtitle: string;
+  accentHex: string;
+}
+
+export const ARENA_SCENES: ArenaSceneMeta[] = [
+  {
+    id: 'combat',
+    label: 'Combat Zone',
+    subtitle: 'Tactical Combat',
+    accentHex: '#d97706',
+  },
+  {
+    id: 'airsoft',
+    label: 'Airsoft',
+    subtitle: 'Indoor Airsoft',
+    accentHex: '#3b82f6',
+  },
+  {
+    id: 'restaurant',
+    label: 'Restaurant',
+    subtitle: 'Bistro Dining Hall',
+    accentHex: '#e11d48',
+  },
+  {
+    id: 'paintball',
+    label: 'Paintball',
+    subtitle: 'Pro Speedball Field',
+    accentHex: '#22c55e',
+  },
+  {
+    id: 'space',
+    label: 'Space',
+    subtitle: 'Orbital Planets Arena',
+    accentHex: '#38bdf8',
+  },
+];
+
+export const ARENA_SCENE_MAP: Record<SceneId, ArenaSceneMeta> = ARENA_SCENES.reduce(
+  (acc, item) => {
+    acc[item.id] = item;
+    return acc;
+  },
+  {} as Record<SceneId, ArenaSceneMeta>,
+);
 
 export interface ArenaObstacle {
   x: number;
   z: number;
   radius: number;
   height: number;
-  kind: 'container' | 'vehicle' | 'barrier' | 'depot' | 'crate';
+  kind:
+    | 'container'
+    | 'vehicle'
+    | 'barrier'
+    | 'depot'
+    | 'crate'
+    | 'bunker'
+    | 'barrel'
+    | 'tires';
 }
 
 export interface GunshipRig {
@@ -25,14 +94,34 @@ export interface SmokePlume {
   speed: number;
 }
 
+export interface ArenaLightingConfig {
+  background: number;
+  fogColor: number;
+  fogDensity: number;
+  exposure: number;
+  hemiSky: number;
+  hemiGround: number;
+  hemiIntensity: number;
+  keyColor: number;
+  keyIntensity: number;
+  keyPos: [number, number, number];
+  rimColor: number;
+  rimIntensity: number;
+  rimPos: [number, number, number];
+  gameoverOrbitRadius: number;
+  gameoverOrbitY: number;
+}
+
 export interface ArenaBuildResult {
   group: THREE.Group;
   obstacles: ArenaObstacle[];
   spawnPoints: THREE.Vector3[];
   pickupSpots: THREE.Vector3[];
   animatedFlags: THREE.Mesh[];
-  gunship: GunshipRig;
+  gunship: GunshipRig | null;
   smokePlumes: SmokePlume[];
+  animatedOrbitals: THREE.Object3D[];
+  lighting: ArenaLightingConfig;
 }
 
 // --- PROCEDURAL COMBAT TEXTURES ---
@@ -1291,5 +1380,71 @@ export function buildSingleArena(maxAniso: number): ArenaBuildResult {
     animatedFlags,
     gunship,
     smokePlumes,
+    animatedOrbitals: [],
+    lighting: {
+      background: 0x9b8a77,
+      fogColor: 0x9b8a77,
+      fogDensity: 0.0088,
+      exposure: 1.08,
+      hemiSky: 0xa3bdd6,
+      hemiGround: 0x5c4c3a,
+      hemiIntensity: 0.96,
+      keyColor: 0xffdfba,
+      keyIntensity: 2.25,
+      keyPos: [24, 32, 18],
+      rimColor: 0x8bb0cf,
+      rimIntensity: 0.72,
+      rimPos: [-22, 18, -20],
+      gameoverOrbitRadius: 21,
+      gameoverOrbitY: 11.5,
+    },
   };
+}
+
+export function buildArenaByScene(
+  sceneId: SceneId,
+  maxAniso: number,
+): ArenaBuildResult {
+  switch (sceneId) {
+    case 'airsoft':
+      return buildAirsoftArena(maxAniso);
+    case 'restaurant':
+      return buildRestaurantArena(maxAniso);
+    case 'paintball':
+      return buildPaintballArena(maxAniso);
+    case 'space':
+      return buildSpaceArena(maxAniso);
+    case 'combat':
+    default:
+      return buildSingleArena(maxAniso);
+  }
+}
+
+export function disposeArenaGroup(group: THREE.Group): void {
+  const seenGeos = new Set<THREE.BufferGeometry>();
+  const seenMats = new Set<THREE.Material>();
+  const seenTex = new Set<THREE.Texture>();
+
+  group.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.geometry && !seenGeos.has(mesh.geometry)) {
+      seenGeos.add(mesh.geometry);
+      mesh.geometry.dispose();
+    }
+    const mats = Array.isArray(mesh.material)
+      ? mesh.material
+      : mesh.material
+        ? [mesh.material]
+        : [];
+    for (const m of mats) {
+      if (seenMats.has(m)) continue;
+      seenMats.add(m);
+      const std = m as THREE.MeshStandardMaterial;
+      if (std.map && !seenTex.has(std.map)) {
+        seenTex.add(std.map);
+        std.map.dispose();
+      }
+      m.dispose();
+    }
+  });
 }
